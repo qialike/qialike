@@ -13,6 +13,7 @@ preview, a minor bump may carry a breaking change — those are marked `!`.
 - **Ant Ling and Xiaomi were withheld from the mainland for the same wrong reason** — neither publishes a domestic/overseas pair: ant-ling has one endpoint, and Xiaomi's pay-as-you-go host is shared with ¥/$ pricing by region, so both are offered in China now.
 - **The gateway plugins escaped region scoping entirely** — OpenRouter, Groq, Cerebras, Together, Vercel, the Cloudflare gateways, Azure and OpenCode are registered by plugins *after* the composition is built, so a mainland machine still listed them; the filter now runs over the merged catalogue on every read.
 - **A hand-configured foreign relay is withheld too** — an `opencode-zen` entry in `qialike.json` is still a foreign endpoint that does not work from the mainland, so it is dropped like the template; a self-hosted route (`local-qwen35-*`) and the built-in DeepSeek route are never touched.
+- **The mainland list is now a measurement, not a guess** — `scripts/release/verify-provider-region.py` resolves every shipped endpoint, geolocates it, and fails when the table disagrees: all 19 entries measure as China-hosted, and no China-hosted endpoint is missing from it.
 
 ## [0.16.1] - 2026-11-09
 
