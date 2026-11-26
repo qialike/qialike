@@ -22,10 +22,19 @@ So the table is a list of MEASUREMENTS, and this script re-takes them. Run it af
 catalogue refresh, when a provider adds a regional endpoint, or when you doubt an
 entry. Exit code 1 means the table disagrees with where the endpoints resolve today.
 
-WHAT IT DOES NOT DO. It does not decide for `needsBaseURL` rows (`google-vertex`,
-`databricks`, `snowflake-cortex`, `azure`, `cloudflare-ai-gateway`): those ship no
-endpoint, the user supplies one, and qialike cannot know where it points — they are
-reported as "unmeasurable" rather than classified.
+HOSTING IS ONLY THE FIRST RULE. `region.ts` applies a second one after this table: a
+provider whose own catalogue resells a foreign model is withheld WHOLE, in either
+region (measured: `qiniu-ai`, 30 of its 127 ids). Such a row stays IN this table — its
+endpoint really is in China — so a row that passes here can still be absent from
+`/models`, and the two checks must not be "fixed" into agreeing.
+
+WHAT IT DOES NOT DO. It does not measure a row whose endpoint is not shipped. Since
+0.16.1 there is at most one (`cloudflare-workers-ai`, whose URL template carries the
+user's account id): the five rows that shipped NO endpoint at all — `azure`,
+`google-vertex`, `databricks`, `snowflake-cortex`, `cloudflare-ai-gateway` — were
+deleted from the catalogue instead (user call, 2026-11-26), because a row whose hosting
+cannot be measured cannot be classified either. Anything still unmeasurable is
+reported as such rather than guessed.
 
 NETWORK. Resolution and geolocation are network calls, which is exactly why this is a
 release-time check and not a unit test: `tests/region.test.ts` pins the table's SHAPE
@@ -33,7 +42,7 @@ release-time check and not a unit test: `tests/region.test.ts` pins the table's 
 
 Usage:
     ./verify-provider-region.py                # 核验并报告
-    ./verify-provider-region.py --show-all     # 同时列出全部 59 个可解析端点
+    ./verify-provider-region.py --show-all     # 同时列出全部可解析端点
 
 Exit: 0 = 表与实测一致；1 = 有偏差或无法核验；2 = 网络/环境问题。
 """
@@ -58,7 +67,6 @@ CATALOGUES = [
     "provider-templates.json",
     "china-gateway-templates.json",
     "foreign-gateway-templates.json",
-    "azure-templates.json",
 ]
 
 #: Hosts that mean "mainland China" for the purpose of this check.

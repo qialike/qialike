@@ -661,8 +661,8 @@ your personal one. Enabling or disabling a built-in row needs no command either:
 ### Provider catalogue and reasoning-effort declarations
 
 `/models` → `＋ Add provider` lists **every known provider** — the self-hosted adapter's built-in
-templates plus the loadable gateway sub-plugins, **63 in all** (62 template entries plus the
-built-in `deepseek-official` endpoint). Three groups come from **loadable sub-plugins**, all enabled
+templates plus the loadable gateway sub-plugins, **58 in all** (57 template entries plus the
+built-in `deepseek-official` endpoint). Two groups come from **loadable sub-plugins**, all enabled
 by default and unloadable as a whole: write the corresponding switch in `qialike.json` and the
 templates and already-configured routes both leave `/models` and the adapter.
 
@@ -670,14 +670,29 @@ templates and already-configured routes both leave `/models` and the adapter.
 | --- | --- | --- |
 | `tui-opencode-gateways` | `qialike-opencode: { enabled: false }` | OpenCode Zen / Go |
 | `tui-china-gateways` | `qialike-china-gateways: { enabled: false }` | Qiniu, SiliconFlow (including the cn endpoint) |
-| `tui-foreign-gateways` | `qialike-foreign-gateways: { enabled: false }` | OpenRouter, Vercel AI Gateway, Cloudflare, Hugging Face, Baseten, Fireworks AI, Together AI, Nvidia, Groq, Cerebras |
+| `tui-foreign-gateways` | `qialike-foreign-gateways: { enabled: false }` | OpenRouter, Vercel AI Gateway, Cloudflare Workers AI, Hugging Face, Baseten, Fireworks AI, Together AI, Nvidia, Groq, Cerebras |
 
 Most speak the OpenAI-compatible protocol; Anthropic and MiniMax use their native Messages
 protocol. The official
 DeepSeek endpoint is not in the template
 catalogue — the built-in `deepseek-official` default route serves it (3 models, ready with no
-configuration). Deployment-type endpoints (Vertex AI, Databricks, Snowflake Cortex, plus the Azure
-and Cloudflare rows the plugins provide) are flagged `endpoint required`.
+configuration). No shipped row asks you for an endpoint any more: `google-vertex`, `databricks`,
+`snowflake-cortex`, `cloudflare-ai-gateway` and `azure` shipped an empty `baseURL` and were removed
+from the catalogue in 0.16.1 — add such a deployment as a custom provider instead (that route is
+never scoped by region). `cloudflare-workers-ai` is the one row flagged `endpoint required`, because
+its URL carries your own account id.
+
+**Region scope (compliance).** On a machine whose system language is **Simplified Chinese**,
+`/models` offers mainland-hosted providers only: Claude, GPT, Gemini, Grok and every foreign relay
+are absent, and so is any provider whose own catalogue resells a foreign model — `qiniu-ai` is
+withheld WHOLE rather than shown with its 30 foreign rows removed, whatever the aggregator's own
+region. Traditional Chinese (`zh_TW`, `zh_HK`, `zh_MO`, `zh-Hant`) does not count as mainland, and
+neither does any other language: those machines keep all 58 providers and every model. **Your own
+configuration is never scoped** — a route or model list you wrote yourself in `qialike.json`
+(`llm.providers`, including a self-hosted endpoint or your own model names) keeps working, models
+included. If the guess is wrong, override it: `QIALIKE_REGION=cn|global` for one run, or
+`"region": "cn"` / `"region": "global"` in `~/.dsh/qialike.json` for good — the file wins when both
+are set, and either takes effect on the next launch.
 
 Configured OpenAI-compatible providers show the gateway's **live model list** (a dynamic
 `GET {baseURL}/models`, falling back to the template's preset models on failure or timeout);
@@ -705,7 +720,7 @@ or Anthropic base64 source blocks.
 | --- | --- |
 | `~/.dsh/bin/qialike` | The program itself. The install directory is fixed here and **deliberately does not follow `$DSH_HOME`**; `qialike uninstall` **keeps it** and prints the command that deletes it |
 | Workspace (default `cwd`) | Where the agent reads and writes; `/export` output goes here too |
-| `~/.dsh/qialike.json` | This interface's settings: `resume_last`, `sidebar_mode`, `hidden_providers` |
+| `~/.dsh/qialike.json` | This interface's settings: `resume_last`, `sidebar_mode`, `hidden_providers`, `region` |
 | `~/.dsh/settings.yaml` | harness settings |
 | `~/.dsh/.credentials.yaml` | API keys for each provider |
 | `~/.dsh/sessions/` | Session logs, shared with `dsh` and the web UI |

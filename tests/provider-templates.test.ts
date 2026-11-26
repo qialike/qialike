@@ -62,10 +62,15 @@ describe('bundled provider-templates.json', () => {
     expect(rootEnded.length).toBeGreaterThan(0)
   })
 
-  test('keeps the three main-catalog deployment-configured (needsBaseURL) templates', () => {
-    // Vertex, Databricks, Snowflake Cortex stay in the main catalog; Azure and
-    // the Cloudflare rows are provided by loadable plugins.
-    expect(PROVIDER_TEMPLATES.filter((t) => t.needsBaseURL === true)).toHaveLength(3)
+  test('no main-catalog row asks the user for an endpoint any more', () => {
+    // Vertex AI, Databricks, Snowflake Cortex (here) and Azure (its own plugin) each
+    // shipped an EMPTY `baseURL` and prompted for one; the user had them deleted from
+    // the catalogue in 0.16.1 ("5 个无内置端点的行，从模型供应商中删除"). A provider
+    // with no endpoint is not a provider: it cannot be classified by region, cannot
+    // be probed, and lands the user in an empty form. `cloudflare-workers-ai` is the
+    // one surviving `needsBaseURL` row and it lives in the foreign-gateway plugin with
+    // a real URL template (the account id is the only part the user fills in).
+    expect(PROVIDER_TEMPLATES.filter((t) => t.needsBaseURL === true)).toEqual([])
   })
 
   test('every model entry carries an id and a name', () => {
@@ -116,9 +121,9 @@ describe('validateProviderTemplates', () => {
     // The bug this pins: five first-party rows shipped with `baseURL: ""` and no
     // `needsBaseURL`, so choosing one in the Add-provider flow produced a working-
     // looking route whose every request failed as `request to /chat/completions
-    // failed`. Both directions are asserted, because "reject empty" alone would
-    // make the three deployment-configured rows (Vertex, Databricks, Cortex)
-    // unrepresentable.
+    // failed`. Both directions are asserted: "reject empty" alone would make a
+    // deployment-configured row (`cloudflare-workers-ai`) unrepresentable, and
+    // "allow empty when it asks" is what lets that one pre-fill a real URL.
     expect(() => validateProviderTemplates([{ route: 'x', name: 'X', baseURL: '' }])).toThrow(/baseURL is empty/)
     expect(() => validateProviderTemplates([{ route: 'x', name: 'X', baseURL: '   ' }])).toThrow(/baseURL is empty/)
     expect(validateProviderTemplates([{ route: 'x', name: 'X', baseURL: '', needsBaseURL: true }])).toHaveLength(1)

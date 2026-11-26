@@ -24,10 +24,10 @@ const APP = join(import.meta.dir, '..', 'packages', 'qialike-app', 'src')
 const TABLE = JSON.parse(readFileSync(join(APP, 'key-urls.json'), 'utf8')) as Record<string, unknown>
 const PANEL = readFileSync(join(APP, 'panels', 'models.tsx'), 'utf8')
 
-/** Every route the catalogue can offer, across all four template files. */
+/** Every route the catalogue can offer, across all three template files. */
 const routes = new Set<string>()
 for (const file of ['provider-templates.json', 'china-gateway-templates.json',
-  'foreign-gateway-templates.json', 'azure-templates.json']) {
+  'foreign-gateway-templates.json']) {
   for (const row of JSON.parse(readFileSync(join(APP, file), 'utf8')) as { route: string }[]) {
     routes.add(row.route)
   }

@@ -53,9 +53,13 @@ describe('tui-foreign-gateways plugin', () => {
     expect(routes).toContain('openrouter')
     expect(routes).toContain('vercel-ai-gateway')
     expect(routes).toContain('groq')
-    expect(routes).toHaveLength(11)
+    expect(routes).toHaveLength(10)
+    // `cloudflare-ai-gateway` used to sit beside this one; it shipped no endpoint
+    // (the user typed one) and was deleted with the other four such rows in 0.16.1.
+    // `cloudflare-workers-ai` stays: its URL template carries the account id, so the
+    // Add-provider form starts from a real endpoint instead of an empty field.
     expect(FOREIGN_GATEWAY_TEMPLATES.filter((t) => t.needsBaseURL === true).map((t) => t.route).sort())
-      .toEqual(['cloudflare-ai-gateway', 'cloudflare-workers-ai'])
+      .toEqual(['cloudflare-workers-ai'])
   })
 
   test('every model entry carries id/name and positive limits', () => {
@@ -73,12 +77,12 @@ describe('tui-foreign-gateways plugin', () => {
   test('enabled by default: adds all gateways and hides nothing', () => {
     const { added, hidden } = runApply(undefined)
     expect(hidden).toEqual([])
-    expect(added.length).toBe(11)
+    expect(added.length).toBe(10)
   })
 
   test('explicit enabled: false unloads all gateways', () => {
     const { added, hidden } = runApply({ enabled: false })
     expect(added).toEqual([])
-    expect(hidden.length).toBe(11)
+    expect(hidden.length).toBe(10)
   })
 })

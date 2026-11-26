@@ -191,17 +191,18 @@
       name: '@qialike/qialike-app/china-gateways'
 
     # Foreign multi-model gateways / hosting platforms (loadable): OpenRouter,
-    # Vercel/Cloudflare gateways, Hugging Face, Baseten, Fireworks, Together,
+    # Vercel, Cloudflare Workers AI, Hugging Face, Baseten, Fireworks, Together,
     # Nvidia, Groq, Cerebras — registered through `tuiLlmTemplates`;
     # `qialike-foreign-gateways.enabled: false` unloads them all.
     - id: tui-foreign-gateways
       name: '@qialike/qialike-app/foreign-gateways'
 
-    # Azure provider (loadable, deployment-configured): registers the Azure
-    # catalog row (models.dev `azure`) through `tuiLlmTemplates`;
-    # `qialike-azure.enabled: false` unloads it.
-    - id: tui-azure
-      name: '@qialike/qialike-app/azure'
+    # NO `tui-azure` ROW ANY MORE (0.16.1). Azure was the one shipment of that
+    # plugin and it was deployment-configured — an empty `baseURL` the user had to
+    # fill in — so it went with the other four endpointless rows (user call,
+    # 2026-11-26). `qialike-azure` is no longer a settings section; an Azure
+    # deployment is added as a custom provider instead, which the region rules never
+    # withhold.
 
     # Color scheme (loadable, vim-style `:colorscheme`): built-in + user
     # ~/.dsh/themes/*.json palettes; /theme switches live and persists.

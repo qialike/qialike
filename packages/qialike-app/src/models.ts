@@ -27,7 +27,7 @@ import {
 } from './llm.ts'
 import { effortsFor } from './effort-catalog.ts'
 import { readSection, resolveBeeEnabled, writeSection } from './config.ts'
-import { mainlandModels } from './region.ts'
+import { isHandConfigured, mainlandModels } from './region.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'tui-models'
@@ -136,18 +136,24 @@ function modelOption(route: string, entry: { id: string; name?: string }, profil
 
 /** The picker option list for one provider route, from its effective profile
  *  (built-in DeepSeek, a settings override, or a template) — the same source
- *  the adapter uses, so effort metadata matches what requests will enforce. */
+ *  the adapter uses, so effort metadata matches what requests will enforce.
+ *  `shipped` is the template list BEFORE region scoping, used only to tell a
+ *  hand-configured profile from an activated copy of a template. */
 function optionsFor(
   route: string,
   section: Record<string, TuiProviderProfile> | undefined,
   templates: readonly TuiProviderTemplate[],
+  shipped: readonly TuiProviderTemplate[] = templates,
 ): readonly ModelsModelOption[] {
   const profile = effectiveProfile(route, section, templates)
+  // The user's OWN endpoint or model list is never filtered (user call, 2026-11-26:
+  // "手工配置的模型或者中转站，不被拦截"); an activated copy of a template is.
+  const handConfigured = isHandConfigured(section?.[route], shipped.find((row) => row.route === route))
   // REGION SCOPING AT THE MODEL LEVEL. Hiding foreign providers is not enough on the
   // mainland: the domestic aggregators resell foreign models (`qiniu-ai` lists
   // `openai/gpt-5`, `claude-*`, `gemini-*`), and offering those rows would break the
   // compliance requirement while looking correct at the provider level.
-  const models = mainlandModels(profile?.models ?? [])
+  const models = mainlandModels(profile?.models ?? [], { handConfigured })
   return models.map((model) => modelOption(route, model, profile!))
 }
 
@@ -205,6 +211,11 @@ export function apply(ctx: Context): void {
   /** The merged template directory (core + plugin-registered), read live. */
   const templates = (): readonly TuiProviderTemplate[] =>
     (ctx.get('tuiLlmTemplates') as { list(): readonly TuiProviderTemplate[] } | undefined)?.list() ?? []
+  /** The same directory BEFORE region scoping — the list a configured profile must be
+   *  compared with to tell the user's own endpoint from an activated template. Falls
+   *  back to the scoped list for a composition that predates the seam. */
+  const shipped = (): readonly TuiProviderTemplate[] =>
+    (ctx.get('tuiLlmTemplates') as { unscoped?(): readonly TuiProviderTemplate[] } | undefined)?.unscoped?.() ?? templates()
   /** The configured provider profiles (`qialike.json` -> `llm.providers`). */
   const piProviders = (): Record<string, TuiProviderProfile> | undefined =>
     (readSection('llm') as { providers?: Record<string, TuiProviderProfile> } | undefined)?.providers
@@ -236,7 +247,7 @@ export function apply(ctx: Context): void {
         if (isHidden(entry.provider)) continue
         const profile = piProviders()?.[entry.provider]
         declare(entry.provider, profile?.displayName ?? entry.displayName,
-          optionsFor(entry.provider, piProviders(), templates()))
+          optionsFor(entry.provider, piProviders(), templates(), shipped()))
       }
       // Registered routes the directory does not know (e.g. the built-in
       // deepseek-official route) join with their own metadata.
@@ -245,7 +256,7 @@ export function apply(ctx: Context): void {
         if (providers.has(info.id)) continue
         const profile = piProviders()?.[info.id]
         declare(info.id, profile?.displayName ?? info.name,
-          optionsFor(info.id, piProviders(), templates()))
+          optionsFor(info.id, piProviders(), templates(), shipped()))
       }
       return [...providers.values()]
     },

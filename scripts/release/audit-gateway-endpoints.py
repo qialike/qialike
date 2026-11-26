@@ -39,7 +39,6 @@ TEMPLATE_FILES = (
     'provider-templates.json',
     'china-gateway-templates.json',
     'foreign-gateway-templates.json',
-    'azure-templates.json',
 )
 
 

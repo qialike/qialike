@@ -38,10 +38,6 @@
       "types": "./lib/types/foreign-gateways.d.ts",
       "default": "./lib/foreign-gateways.js"
     },
-    "./azure": {
-      "types": "./lib/types/azure.d.ts",
-      "default": "./lib/azure.js"
-    },
     "./theme-plugin": {
       "types": "./lib/types/theme-plugin.d.ts",
       "default": "./lib/theme-plugin.js"

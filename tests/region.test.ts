@@ -1,19 +1,21 @@
 /**
- * Region scoping: a mainland machine is offered mainland endpoints only.
+ * Region scoping: what a mainland machine is offered, and what it never is.
  *
- * WHY THIS IS A TEST AND NOT A COMMENT. The scoping itself is one `Set` and one call
- * at composition time, and every way it can go wrong is quiet:
+ * WHY THIS IS A TEST AND NOT A COMMENT. The scoping is a few tables and a few
+ * predicates, and every way it can go wrong is quiet:
  *
  *   * a route name typo in {@link MAINLAND_ROUTES} makes that provider FOREIGN, so a
  *     user in China loses a provider they were supposed to see — no error, just a
  *     shorter list;
  *   * a NEW template row that nobody classified is treated as foreign by default, so
  *     the same silent omission happens on the next upstream catalogue refresh;
- *   * an over-eager implementation scopes away a user's OWN gateway, which breaks a
- *     working endpoint with no message pointing at the cause.
+ *   * an over-eager implementation hides a user's OWN gateway or relay, which breaks a
+ *     working endpoint with no message pointing at the cause;
+ *   * a misspelt `region` in `qialike.json` silently pins the wrong region.
  *
- * The first two are caught by pinning both counts and requiring every table entry to
- * name a real template; the third by asserting unknown routes survive.
+ * The first two are caught by pinning the counts and requiring every table entry to
+ * name a real template; the third by the hand-configured cases; the fourth by the
+ * spelling cases.
  *
  * Run with `bun test tests/region.test.ts`.
  *
@@ -21,86 +23,154 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   MAINLAND_ROUTES,
+  REGION_CONFIG_KEY,
   REGION_ENV,
   hiddenProviderRoutes,
   isForeignModelId,
+  isHandConfigured,
   mainlandModels,
-  providerOffered,
+  modelOrigin,
+  offersForeignModels,
   region,
   resolveRegion,
+  type ConfiguredRoute,
+  type ScopableTemplate,
 } from '../packages/qialike-app/src/region.ts'
+import { readRegionSetting } from '../packages/qialike-app/src/config.ts'
 import { OPENCODE_TEMPLATES } from '../packages/qialike-app/src/opencode.ts'
 
 const REPO = join(import.meta.dir, '..')
 const SRC = join(REPO, 'packages', 'qialike-app', 'src')
 
-/** Every template JSON the build ships. The plugin ones matter here: `qiniu-ai` and
- *  `siliconflow-cn` are mainland rows that live in `china-gateway-templates.json`, and
- *  the foreign aggregation gateways (OpenRouter, Groq, …) live in
- *  `foreign-gateway-templates.json`. Checking only the built-in catalogue would let a
- *  mainland entry name a route nothing ships, and would miss the plugin rows entirely. */
-function readTemplates(file: string): readonly { route: string }[] {
-  return JSON.parse(readFileSync(join(SRC, file), 'utf8')) as readonly { route: string }[]
+/** Read one shipped template catalogue. */
+function readTemplates(file: string): readonly ScopableTemplate[] {
+  return JSON.parse(readFileSync(join(SRC, file), 'utf8')) as readonly ScopableTemplate[]
 }
 
 /** The built-in catalogue (the file `MAINLAND_ROUTES` mostly refers to). */
 const TEMPLATES = readTemplates('provider-templates.json')
-/** Everything the build ships: built-in + the four plugin catalogues + the two
- *  OpenCode rows, which `opencode.ts` declares inline rather than in a JSON file. */
-const SHIPPED: readonly { route: string }[] = [
+/** Everything the build ships: built-in + the three plugin catalogues + the two
+ *  OpenCode rows, which `opencode.ts` declares inline rather than in a JSON file. The
+ *  plugin ones matter here: `qiniu-ai` and `siliconflow-cn` are mainland rows that live
+ *  in `china-gateway-templates.json`, and the foreign aggregation gateways (OpenRouter,
+ *  Groq, …) live in `foreign-gateway-templates.json`. */
+const SHIPPED: readonly ScopableTemplate[] = [
   ...TEMPLATES,
   ...readTemplates('china-gateway-templates.json'),
   ...readTemplates('foreign-gateway-templates.json'),
-  ...readTemplates('azure-templates.json'),
-  ...OPENCODE_TEMPLATES.map((template) => ({ route: template.route })),
+  ...OPENCODE_TEMPLATES,
 ]
 const ROUTES = SHIPPED.map((template) => template.route)
 
-/** An env with no locale at all, so detection has nothing to read. */
-const NO_LOCALE: NodeJS.ProcessEnv = {}
+/** One shipped template by route. */
+function shipped(route: string): ScopableTemplate {
+  const row = SHIPPED.find((template) => template.route === route)
+  if (row === undefined) throw new Error(`${route} is not shipped`)
+  return row
+}
 
-describe('the region comes from the system language, with an explicit override first', () => {
+/** The routes a mainland machine is not offered. */
+const withheldOnCn = (): ReadonlySet<string> =>
+  new Set(hiddenProviderRoutes({ templates: SHIPPED, current: 'cn' }))
+
+describe('the region comes from the system language, with two explicit overrides first', () => {
   test('Simplified Chinese means mainland', () => {
-    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('cn')
+    for (const loc of ['zh_CN.UTF-8', 'zh_SG.UTF-8', 'zh-Hans-CN', 'zh-Hans']) {
+      expect(resolveRegion({ LANG: loc }, 'en-US'), loc).toBe('cn')
+    }
   })
 
-  test('a non-Simplified-Chinese language means global', () => {
-    expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US')).toBe('global')
-    expect(resolveRegion({ LANG: 'ja_JP.UTF-8' }, 'en-US')).toBe('global')
-    // Traditional Chinese does NOT count (user call, 2026-11-26: "简体中文才算国内"),
-    // so those systems see every provider. Pinned in the suite below.
-    expect(resolveRegion({ LANG: 'zh_TW.UTF-8' }, 'en-US')).toBe('global')
+  test('a bare zh is mainland, because that is what an unqualified zh means', () => {
+    expect(resolveRegion({ LANG: 'zh' }, 'en-US')).toBe('cn')
+    expect(resolveRegion({ LANGUAGE: 'zh_CN:zh:en' }, 'en-US')).toBe('cn')
   })
 
-  test('the override wins over the language, in both directions', () => {
-    // The escape hatch is the point: a misclassified machine must be recoverable
-    // without editing the system locale.
-    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'zh_CN.UTF-8' })).toBe('global')
-    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'en_US.UTF-8' })).toBe('cn')
+  test('Traditional Chinese is NOT mainland, and keeps every model', () => {
+    // User call, 2026-11-26: "中国内地的用户的判定为系统电脑的语言为简体中文，繁体中文
+    // 不算中国内地，可以使用所有模型".
+    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK', 'zh-Hant']) {
+      expect(resolveRegion({ LANG: loc }, 'en-US'), loc).toBe('global')
+    }
   })
 
-  test('every documented spelling of the override is accepted', () => {
+  test('a Latin-script language is not mainland', () => {
+    for (const loc of ['en_US.UTF-8', 'ja_JP.UTF-8', 'de_DE.UTF-8', 'ko_KR.UTF-8']) {
+      expect(resolveRegion({ LANG: loc }, 'en-US'), loc).toBe('global')
+    }
+  })
+
+  test('`QIALIKE_REGION` wins over the language, in both directions', () => {
+    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('global')
+    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'en_US.UTF-8' }, 'en-US')).toBe('cn')
+  })
+
+  test('every documented spelling is accepted', () => {
     for (const value of ['cn', 'CN', ' china ', 'mainland']) {
-      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'en_US.UTF-8' }), value).toBe('cn')
+      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'en_US.UTF-8' }, 'en-US'), value).toBe('cn')
     }
     for (const value of ['global', 'GLOBAL', 'intl', 'world']) {
-      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'zh_CN.UTF-8' }), value).toBe('global')
+      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'zh_CN.UTF-8' }, 'en-US'), value).toBe('global')
     }
   })
 
   test('an unparsable override falls through to detection instead of pinning', () => {
-    // A typo must not scope the directory down to 14 rows; it must not pin the other
+    // A typo must not scope the directory down to 18 rows; it must not pin the other
     // way either. `QIALIKE_SITE` sets the same precedent.
-    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'zh_CN.UTF-8' })).toBe('cn')
-    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'en_US.UTF-8' })).toBe('global')
+    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('cn')
+    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'en_US.UTF-8' }, 'en-US')).toBe('global')
   })
 
   test('the answer is memoised once per process', () => {
     expect(region()).toBe(region())
+  })
+})
+
+describe('the global config file can carry the same override (the durable remedy)', () => {
+  // User call, 2026-11-26: "QIALIKE_REGION=cn|global，作为补救措施，可以在全局配置文件
+  // 中设置吗？当全局配置文件中有此项时，/models 可显示所有的模型". So the value is
+  // read from `$DSH_HOME/qialike.json` and `global` shows every provider and model.
+
+  test('a config value beats the system language, in both directions', () => {
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 'global')).toBe('global')
+    expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US', 'cn')).toBe('cn')
+  })
+
+  test('the config file outranks the environment, one order for every setting', () => {
+    // `config.ts` documents "config file value > environment variable" for this app;
+    // having `region` behave the other way round would make the two sources
+    // unpredictable when both are set.
+    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'zh_CN.UTF-8' }, 'en-US', 'global')).toBe('global')
+    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'en_US.UTF-8' }, 'en-US', 'cn')).toBe('cn')
+  })
+
+  test('a config value accepts the same spellings, and an unknown one falls through', () => {
+    expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US', 'cn')).toBe('cn')
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 'global')).toBe('global')
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 'chian')).toBe('cn')
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 42)).toBe('cn')
+  })
+
+  test('a `region` in the real config file reaches the resolver', () => {
+    // The wiring itself: `region()` passes `readRegionSetting()` in. Written through a
+    // throwaway `DSH_HOME` so the developer's own config cannot influence the result.
+    const home = mkdtempSync(join(tmpdir(), 'qialike-region-'))
+    const previous = process.env.DSH_HOME
+    try {
+      process.env.DSH_HOME = home
+      writeFileSync(join(home, 'qialike.json'),
+        JSON.stringify({ [REGION_CONFIG_KEY]: 'global', resume_last: false }))
+      expect(readRegionSetting()).toBe('global')
+      expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', readRegionSetting())).toBe('global')
+    } finally {
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+      rmSync(home, { recursive: true, force: true })
+    }
   })
 })
 
@@ -115,8 +185,9 @@ describe('the mainland table names real templates', () => {
   test('both counts are pinned, so an unclassified new row cannot slip through', () => {
     // These numbers are the tripwire: a refreshed catalogue that adds a provider must
     // be classified in `region.ts` before this suite is green again.
-    expect(TEMPLATES.length).toBe(47)
+    expect(TEMPLATES.length).toBe(44)
     expect(MAINLAND_ROUTES.size).toBe(19)
+    expect(SHIPPED.length).toBe(59)
   })
 
   test('the mainland set is exactly the mainland ENDPOINTS, not the mainland companies', () => {
@@ -135,7 +206,7 @@ describe('the mainland table names real templates', () => {
 
 describe('a mainland machine sees mainland endpoints only', () => {
   test('the hidden set is every non-mainland template', () => {
-    const hidden = hiddenProviderRoutes(TEMPLATES, 'cn')
+    const hidden = hiddenProviderRoutes({ templates: TEMPLATES, current: 'cn' })
     expect(hidden.length).toBe(TEMPLATES.filter((t) => !MAINLAND_ROUTES.has(t.route)).length)
     expect(hidden).not.toContain('alibaba-cn')
     expect(hidden).toContain('openai')
@@ -143,61 +214,27 @@ describe('a mainland machine sees mainland endpoints only', () => {
   })
 
   test('a global machine hides nothing', () => {
-    expect(hiddenProviderRoutes(TEMPLATES, 'global')).toEqual([])
+    expect(hiddenProviderRoutes({ templates: SHIPPED, current: 'global' })).toEqual([])
   })
 
   test('the hidden set never names a route outside the shipped catalogue', () => {
     // The contract that keeps a plugin row or the user's own gateway visible: the
     // caller passes exactly the shipped templates, so nothing else can be scoped.
-    const hidden = hiddenProviderRoutes(TEMPLATES, 'cn')
-    for (const route of hidden) expect(ROUTES, route).toContain(route)
+    for (const route of withheldOnCn()) expect(ROUTES, route).toContain(route)
   })
-
-  test('a route outside the catalogue is offered even on a mainland machine', () => {
-    // A plugin's row or a user's own gateway: qialike cannot know where it is served
-    // from, and hiding a working endpoint would be the worse failure.
-    hiddenProviderRoutes(TEMPLATES, 'cn')
-    expect(providerOffered('my-company-gateway', 'cn')).toBe(true)
-  })
-
-  test('providerOffered keeps the mainland rows on a mainland machine', () => {
-    for (const route of MAINLAND_ROUTES) expect(providerOffered(route, 'cn'), route).toBe(true)
-    expect(providerOffered('openai', 'cn')).toBe(false)
-    expect(providerOffered('openai', 'global')).toBe(true)
-  })
-})
-
-describe('the composition applies the scoping', () => {
-  test('the hidden set is seeded from the shipped templates', () => {
-    // Source-shape guard: the filter has to be reachable from the composition, and it
-    // has to be given the real template list — passing anything else would classify
-    // rows the build does not ship.
-    const source = readFileSync(join(REPO, 'packages', 'qialike-app', 'src', 'llm.ts'), 'utf8')
-    // The MERGED list, not the built-in JSON alone: plugin rows arrive later and must
-    // be scoped too (see the plugin-row case below).
-    expect(source).toContain('hiddenProviderRoutes(all)')
-    expect(source).toContain('const all = [...PROVIDER_TEMPLATES, ...extraTemplates]')
-  })
-})
-
-// Keep the locale-free env referenced: `resolveRegion` is called with real envs above,
-// and this documents that an empty env is legal input rather than an oversight.
-test('an env with no locale set is legal input', () => {
-  expect(['cn', 'global']).toContain(resolveRegion(NO_LOCALE, 'en-US'))
 })
 
 describe('plugin-registered rows are scoped too', () => {
   // WHY THIS EXISTS (asked by the user, 2026-11-26: "国外的中转站，如 openrouter,
-  // opencode，国内用户也不能使用，目前是这样做的吗?"). The first implementation filtered
-  // only `PROVIDER_TEMPLATES` — the built-in JSON — and seeded that once at apply time.
-  // The foreign aggregation gateways, OpenCode, the China gateways and Azure arrive
-  // LATER, through `tuiLlmTemplates.add()`, so a mainland machine was still offered
-  // OpenRouter, Groq, Cerebras and friends. The filter now runs inside the dynamic
-  // `list()` over the MERGED catalogue, and this case is what holds it there.
+  // opencode，国内用户也不能使用，目前是这样做的吗?"). The foreign aggregation gateways,
+  // OpenCode, the China gateways and Azure arrive LATER, through
+  // `tuiLlmTemplates.add()`, so the filter has to run over the MERGED catalogue on
+  // every read rather than once over the built-in JSON.
 
   /** Rows that only ever arrive through a plugin, never through the built-in JSON. */
   const PLUGIN_ONLY = ['openrouter', 'groq', 'cerebras', 'together', 'vercel-ai-gateway',
-    'opencode-zen', 'opencode-go', 'qiniu-ai', 'siliconflow', 'siliconflow-cn', 'azure']
+    'opencode-zen', 'opencode-go', 'qiniu-ai', 'siliconflow', 'siliconflow-cn',
+    'cloudflare-workers-ai']
 
   test('every plugin-only row is present in the shipped catalogue this test checks', () => {
     // Guards the guard: if a plugin renames a route, the cases below would silently
@@ -206,20 +243,15 @@ describe('plugin-registered rows are scoped too', () => {
   })
 
   test('a mainland machine is not offered the foreign relays', () => {
-    const hidden = hiddenProviderRoutes(SHIPPED, 'cn')
+    const withheld = withheldOnCn()
     for (const route of ['openrouter', 'groq', 'cerebras', 'together', 'vercel-ai-gateway',
-      'opencode-zen', 'opencode-go', 'siliconflow', 'azure']) {
-      expect(hidden, route).toContain(route)
+      'opencode-zen', 'opencode-go', 'siliconflow', 'cloudflare-workers-ai']) {
+      expect(withheld.has(route), route).toBe(true)
     }
   })
 
-  test('a mainland machine keeps the mainland plugin rows', () => {
-    const hidden = hiddenProviderRoutes(SHIPPED, 'cn')
-    for (const route of ['qiniu-ai', 'siliconflow-cn']) expect(hidden, route).not.toContain(route)
-  })
-
-  test('a global machine is still offered the foreign relays', () => {
-    expect(hiddenProviderRoutes(SHIPPED, 'global')).toEqual([])
+  test('a mainland machine keeps the mainland plugin row with a clean catalogue', () => {
+    expect(withheldOnCn().has('siliconflow-cn')).toBe(false)
   })
 })
 
@@ -231,10 +263,8 @@ describe('the rows that a `.com` host would have misclassified', () => {
     // Kimi Code's docs list China https://api.kimi.com/coding/ and overseas
     // https://api.kimi.ai/coding/ — so the `.com` row is the CHINA one, the opposite
     // of what a TLD rule would conclude.
-    const mainland = TEMPLATES.find((t) => t.route === 'kimi-coding')
-    const intl = TEMPLATES.find((t) => t.route === 'kimi-coding-intl')
-    expect((mainland as { baseURL?: string }).baseURL).toBe('https://api.kimi.com/coding/v1')
-    expect((intl as { baseURL?: string }).baseURL).toBe('https://api.kimi.ai/coding/v1')
+    expect(shipped('kimi-coding').baseURL).toBe('https://api.kimi.com/coding/v1')
+    expect(shipped('kimi-coding-intl').baseURL).toBe('https://api.kimi.ai/coding/v1')
     expect(MAINLAND_ROUTES.has('kimi-coding')).toBe(true)
     // …and the overseas twin exists so a non-mainland user still has Kimi Code.
     expect(MAINLAND_ROUTES.has('kimi-coding-intl')).toBe(false)
@@ -242,7 +272,7 @@ describe('the rows that a `.com` host would have misclassified', () => {
 
   test('Ant Ling and Xiaomi are single shared endpoints, so mainland keeps them', () => {
     // Neither publishes a domestic/overseas pair: ant-ling has one endpoint (Ant Group,
-    // Alipay-bound, zh+en docs) and Xiaomi's pay-as-you-go host is shared, with ¥/$ 
+    // Alipay-bound, zh+en docs) and Xiaomi's pay-as-you-go host is shared, with ¥/$
     // pricing by region. Only Xiaomi's Token Plan clusters are region-specific.
     expect(MAINLAND_ROUTES.has('ant-ling')).toBe(true)
     expect(MAINLAND_ROUTES.has('xiaomi')).toBe(true)
@@ -253,114 +283,215 @@ describe('the rows that a `.com` host would have misclassified', () => {
   })
 })
 
-describe('a user profile that points at a foreign template is withheld too', () => {
-  // User call, 2026-11-26: an explicit `opencode-zen` in `qialike.json` is still a
-  // foreign relay, and on a mainland machine that endpoint does not work — so it must
-  // not stay usable merely because it was configured by hand. The self-hosted case is
-  // the reason this is keyed on the SHIPPED template list rather than on "is it in the
-  // profile map": `local-qwen35-*` style gateways and any route qialike does not
-  // recognise must survive.
+describe('no shipped row asks the user for its endpoint', () => {
+  // DELETED, NOT CLASSIFIED (user call, 2026-11-26: "5 个无内置端点的行，从模型供应商中
+  // 删除"). Five rows shipped `baseURL: ''` + `needsBaseURL: true` — `azure`,
+  // `google-vertex`, `databricks`, `snowflake-cortex`, `cloudflare-ai-gateway` — so their
+  // hosting was whatever the user typed and qialike could not measure it. The earlier
+  // call was to treat that as "not mainland"; this one removes the question: a provider
+  // with no endpoint cannot be classified, probed, or listed usefully, so it is not in
+  // the catalogue at all. The rows are reachable as CUSTOM providers, which rule 3 never
+  // withholds — a mainland Azure 21Vianet deployment is added by hand and works.
+  //
+  // `cloudflare-workers-ai` is the one surviving `needsBaseURL` row: its URL template
+  // carries the user's account id, so the form starts from a real endpoint.
 
-  test('the withheld set is exactly the shipped foreign templates', () => {
-    const withheld = new Set(hiddenProviderRoutes(SHIPPED, 'cn'))
-    // A hand-configured foreign relay is in it…
-    expect(withheld.has('opencode-zen')).toBe(true)
-    expect(withheld.has('openrouter')).toBe(true)
-    // …and a self-hosted route qialike does not ship is not, even though a user may
-    // well have it configured.
-    expect(withheld.has('local-qwen35-35b')).toBe(false)
-    // The built-in DeepSeek route is not a template either, so it is never withheld.
-    expect(withheld.has('deepseek-official')).toBe(false)
+  test('the five routes are gone from every shipped catalogue', () => {
+    for (const route of ['azure', 'google-vertex', 'databricks', 'snowflake-cortex',
+      'cloudflare-ai-gateway']) {
+      expect(ROUTES, route).not.toContain(route)
+    }
   })
 
-  test('the composition scopes the profile map, not just the template list', () => {
-    // Source-shape guard for the wiring: the adapter routes and the configurable
-    // directory must both read the scoped map — leaving either on the raw `profiles()`
-    // would keep a hand-configured foreign relay usable.
+  test('the only `needsBaseURL` row left still ships an endpoint', () => {
+    const asking = SHIPPED.filter((template) => (template as { needsBaseURL?: boolean }).needsBaseURL === true)
+    expect(asking.map((template) => template.route)).toEqual(['cloudflare-workers-ai'])
+    expect((asking[0]?.baseURL ?? '').trim()).not.toBe('')
+  })
+
+  test('every shipped template ships an endpoint, so none is unmeasurable', () => {
+    const endpointless = SHIPPED.filter((template) => (template.baseURL ?? '').trim() === '')
+    expect(endpointless.map((template) => template.route)).toEqual([])
+  })
+
+  test('a global machine is still offered everything and hides nothing', () => {
+    expect(hiddenProviderRoutes({ templates: SHIPPED, current: 'global' })).toEqual([])
+  })
+})
+
+describe('an aggregator that resells foreign models is withheld WHOLE', () => {
+  // User call, 2026-11-26: "国内聚合商内部的境外模型也一并拦掉… 只要聚合商内部含有境外
+  // 模型，一并拦截，不显示在 /models 中，不分聚合商是国内的还是国外的". The first
+  // implementation kept `qiniu-ai` and removed 30 of its rows; that is NOT what was
+  // asked for — a partial list still offers a reseller's catalogue, so the provider is
+  // removed whole.
+
+  test('`qiniu-ai` is a China-hosted endpoint whose catalogue carries foreign models', () => {
+    expect(MAINLAND_ROUTES.has('qiniu-ai')).toBe(true)
+    expect(offersForeignModels(shipped('qiniu-ai'))).toBe(true)
+    // Measured 2026-11-26: 30 of its 127 ids are foreign and 97 are domestic — the 97
+    // are why the omission is worth spelling out in the changelog rather than being
+    // mistaken for a bug.
+    const origins = (shipped('qiniu-ai').models ?? []).map((model) => modelOrigin(model.id))
+    expect(origins.filter((origin) => origin === 'foreign').length).toBe(30)
+    expect(origins.filter((origin) => origin === 'domestic').length).toBe(97)
+  })
+
+  test('a mainland machine does not see `qiniu-ai` at all', () => {
+    expect(withheldOnCn().has('qiniu-ai')).toBe(true)
+  })
+
+  test('it is the ONLY mainland-endpoint row the aggregator rule removes today', () => {
+    // Pinned so a catalogue refresh that starts reselling foreign models shows up here.
+    const withheldForCatalogue = SHIPPED
+      .filter((template) => MAINLAND_ROUTES.has(template.route) && offersForeignModels(template))
+      .map((template) => template.route)
+    expect(withheldForCatalogue).toEqual(['qiniu-ai'])
+    // …and the mainland list is what is left: 18 of the 19 China-hosted rows.
+    const visible = SHIPPED.filter((template) => MAINLAND_ROUTES.has(template.route)
+      && !withheldOnCn().has(template.route))
+    expect(visible.length).toBe(18)
+  })
+
+  test('the rule is about the CATALOGUE, not about the endpoint being domestic', () => {
+    // "不分聚合商是国内的还是国外的": `siliconflow` is the INTERNATIONAL row and is
+    // withheld as a foreign endpoint anyway — but the aggregator check must not be what
+    // decides it, or a future domestic reseller with clean hosting would survive.
+    expect(offersForeignModels(shipped('siliconflow'))).toBe(true)
+    expect(MAINLAND_ROUTES.has('siliconflow')).toBe(false)
+  })
+
+  test('an UNCLASSIFIED id does not hide a provider, but is still not shown', () => {
+    // The two failure modes are not equally bad, so the two layers treat "unknown"
+    // differently on purpose: hiding a whole domestic provider over one unfamiliar name
+    // costs the user 47 models, while showing one unknown row breaks the promise.
+    const synthetic: ScopableTemplate = {
+      route: 'siliconflow-cn',
+      baseURL: 'https://api.siliconflow.cn/v1',
+      models: [{ id: 'qwen3-max' }, { id: 'brandnew-1.0' }],
+    }
+    expect(offersForeignModels(synthetic)).toBe(false)
+    expect(hiddenProviderRoutes({ templates: [synthetic], current: 'cn' })).toEqual([])
+    // The same id is withheld from the DISPLAYED list, where unknown counts as foreign.
+    expect(modelOrigin('brandnew-1.0')).toBe('unknown')
+    expect(isForeignModelId('brandnew-1.0')).toBe(true)
+    expect(mainlandModels(synthetic.models!, { current: 'cn' }).map((model) => model.id))
+      .toEqual(['qwen3-max'])
+  })
+})
+
+describe('the user’s own configuration is never blocked', () => {
+  // User call, 2026-11-26: "手工配置的模型或者中转站，不被拦截". This deliberately
+  // reverses the earlier decision (also a user call, in the same release) that dropped a
+  // hand-configured foreign template route: the configuration file is the user's, and
+  // qialike cannot know what a relay points at.
+
+  test('a profile with its own endpoint is not withheld, whatever route it names', () => {
+    const relay: ConfiguredRoute = { baseURL: 'https://my-relay.example.com/v1', models: [{ id: 'gpt-5' }] }
+    expect(isHandConfigured(relay, shipped('openai'))).toBe(true)
+    const configured = new Map<string, ConfiguredRoute>([['openai', relay]])
+    const withheld = hiddenProviderRoutes({ templates: SHIPPED, configured, current: 'cn' })
+    expect(withheld).not.toContain('openai')
+    // …and its model list is not filtered either.
+    expect(mainlandModels(relay.models!, { current: 'cn', handConfigured: true })).toBe(relay.models!)
+  })
+
+  test('a profile with its own model list on a shipped endpoint is the user’s too', () => {
+    const own: ConfiguredRoute = {
+      baseURL: shipped('openai').baseURL,
+      models: [{ id: 'gpt-5' }, { id: 'my-finetune-1' }],
+    }
+    expect(isHandConfigured(own, shipped('openai'))).toBe(true)
+  })
+
+  test('a route qialike does not ship is the user’s by definition', () => {
+    const gateway: ConfiguredRoute = { baseURL: 'http://localhost:11434/v1', models: [{ id: 'local-qwen35-35b' }] }
+    expect(isHandConfigured(gateway, undefined)).toBe(true)
+    const configured = new Map<string, ConfiguredRoute>([['local-qwen35-35b', gateway]])
+    const withheld = hiddenProviderRoutes({ templates: SHIPPED, configured, current: 'cn' })
+    expect(withheld).not.toContain('local-qwen35-35b')
+    // A foreign-sounding id on a self-hosted gateway stays visible: the endpoint is the
+    // user's, so the id says nothing about who supplies it.
+    expect(mainlandModels([{ id: 'gpt-5' }], { current: 'cn', handConfigured: true }))
+      .toEqual([{ id: 'gpt-5' }])
+  })
+
+  test('an ACTIVATED template is still scoped: a copy is not a configuration', () => {
+    // `setKey` writes the template's own endpoint and catalogue into `llm.providers`
+    // when a provider is activated from `/models`, so "a profile exists" cannot be the
+    // test — that would re-admit exactly what the aggregator rule withholds. The test is
+    // on the CONTENT, and a copy reproduces the template.
+    const copy: ConfiguredRoute = {
+      baseURL: shipped('qiniu-ai').baseURL,
+      models: shipped('qiniu-ai').models,
+      apiKeyEnv: 'QINIU_AI_API_KEY',
+    }
+    expect(isHandConfigured(copy, shipped('qiniu-ai'))).toBe(false)
+    const configured = new Map<string, ConfiguredRoute>([['qiniu-ai', copy]])
+    expect(hiddenProviderRoutes({ templates: SHIPPED, configured, current: 'cn' })).toContain('qiniu-ai')
+    expect(mainlandModels(copy.models!, { current: 'cn', handConfigured: false }).length).toBe(97)
+  })
+
+  test('with no profile at all, a template is never "hand-configured"', () => {
+    expect(isHandConfigured(undefined, shipped('openai'))).toBe(false)
+  })
+})
+
+describe('the composition applies both rules', () => {
+  test('the scoping runs inside the dynamic template list', () => {
+    // Source-shape guard: the filter has to be reachable from the composition, over the
+    // MERGED list (plugin rows arrive later), with the user's profiles passed in.
+    const source = readFileSync(join(REPO, 'packages', 'qialike-app', 'src', 'llm.ts'), 'utf8')
+    expect(source).toContain('hiddenProviderRoutes({')
+    expect(source).toContain('const mergedTemplates = (): TuiProviderTemplate[] => [...PROVIDER_TEMPLATES, ...extraTemplates]')
+    expect(source).toContain('configured: configuredProfiles')
+    // The pre-scoping list, so an activated copy of a withheld template is recognised.
+    expect(source).toContain('unscoped(): readonly TuiProviderTemplate[]')
+    expect(source).toContain('this.unscopedTemplates()')
+    expect(source).toContain('{ handConfigured }')
+  })
+
+  test('the profile map is scoped only for ACTIVATED templates', () => {
+    // WHY THE MAP IS STILL FILTERED: `setKey` copies a template's endpoint and catalogue
+    // into `llm.providers`, so without this an activated `qiniu-ai` would keep the
+    // aggregator listed (and callable) after its row was withheld. WHY IT IS SAFE: the
+    // filter is exactly `hiddenProviderRoutes`, which never names a hand-configured
+    // profile — so a hand-written relay is untouched while an activated copy is not.
     const source = readFileSync(join(REPO, 'packages', 'qialike-app', 'src', 'llm.ts'), 'utf8')
     expect(source).toContain('const scopedProfiles = (): Map<string, TuiProviderProfile> =>')
     expect(source).toContain('const routes = new Set<string>([...scopedProfiles().keys()])')
     expect(source).toContain('directoryEntries(scopedProfiles(), templateService.list())')
   })
-})
 
-describe('rows with a user-supplied endpoint are withheld from the mainland', () => {
-  // DECISION (user call, 2026-11-26): keep them blocked. Five shipped rows carry no
-  // endpoint at all — `needsBaseURL: true`, the user supplies the base URL — so their
-  // hosting is whatever that user types, and qialike cannot measure it. The call is to
-  // treat "unknown hosting" as "not mainland" rather than to pass them through.
-  //
-  // THE COST IS REAL AND NAMED HERE SO NOBODY "FIXES" THIS BY ACCIDENT: a mainland user
-  // who has an Azure 21Vianet (Azure China) deployment cannot use the `azure` row at
-  // all, because it is withheld with its global siblings. Passing these five through
-  // would restore that case at the price of showing five foreign clouds in a mainland
-  // directory; the user weighed that and chose the stricter side.
-  //
-  // Verified with `scripts/release/verify-provider-region.py`, which reports these as
-  // "needsBaseURL / unmeasurable" instead of classifying them — the table is a list of
-  // measurements, and these have nothing to measure.
-
-  /** The five rows that ship `needsBaseURL: true` and no endpoint. */
-  const NO_ENDPOINT = ['azure', 'cloudflare-ai-gateway', 'databricks', 'google-vertex', 'snowflake-cortex']
-
-  test('all five are shipped templates with an empty baseURL', () => {
-    for (const route of NO_ENDPOINT) {
-      const row = [...TEMPLATES, ...readTemplates('azure-templates.json'),
-        ...readTemplates('foreign-gateway-templates.json')]
-        .find((template) => template.route === route) as { baseURL?: string; needsBaseURL?: boolean } | undefined
-      expect(row, `${route} should be shipped`).toBeDefined()
-      expect(row?.baseURL ?? '', `${route} should ship no endpoint`).toBe('')
-      expect(row?.needsBaseURL, `${route} should be a needsBaseURL row`).toBe(true)
-    }
+  test('a hand-written relay survives that filter, a copied template does not', () => {
+    // The behavioural half of the case above, at the layer the composition uses.
+    const relay: ConfiguredRoute = { baseURL: 'https://relay.example.com/v1', models: [{ id: 'gpt-5' }] }
+    const copy: ConfiguredRoute = { baseURL: shipped('qiniu-ai').baseURL, models: shipped('qiniu-ai').models }
+    const configured = new Map<string, ConfiguredRoute>([['opencode-zen', relay], ['qiniu-ai', copy]])
+    const withheld = new Set(hiddenProviderRoutes({ templates: SHIPPED, configured, current: 'cn' }))
+    expect(withheld.has('opencode-zen')).toBe(false)
+    expect(withheld.has('qiniu-ai')).toBe(true)
   })
 
-  test('a mainland machine does not get them, and a global machine does', () => {
-    const withheld = new Set(hiddenProviderRoutes(SHIPPED, 'cn'))
-    for (const route of NO_ENDPOINT) expect(withheld.has(route), route).toBe(true)
-    expect(hiddenProviderRoutes(SHIPPED, 'global')).toEqual([])
+  test('the /models dialog compares against the pre-scoping catalogue too', () => {
+    const source = readFileSync(join(REPO, 'packages', 'qialike-app', 'src', 'models.ts'), 'utf8')
+    expect(source).toContain('isHandConfigured(section?.[route], shipped.find((row) => row.route === route))')
+    expect(source).toContain('mainlandModels(profile?.models ?? [], { handConfigured })')
   })
 })
 
-describe('only Simplified Chinese counts as mainland', () => {
-  // User call, 2026-11-26: "简体中文才算国内". An earlier revision of this work counted
-  // ANY Chinese (zh_TW / zh_HK too); the user narrowed it back, and this suite is what
-  // keeps the narrow reading from drifting. The predicate is the same one `site-url.ts`
-  // uses for site selection, so the two questions now share one answer.
-
-  test('Simplified Chinese is mainland', () => {
-    for (const loc of ['zh_CN.UTF-8', 'zh_SG.UTF-8', 'zh-Hans-CN', 'zh-Hans']) {
-      expect(resolveRegion({ LANG: loc }), loc).toBe('cn')
-    }
-  })
-
-  test('a bare zh is mainland, because that is what an unqualified zh means', () => {
-    expect(resolveRegion({ LANG: 'zh' })).toBe('cn')
-    expect(resolveRegion({ LANGUAGE: 'zh_CN:zh:en' })).toBe('cn')
-  })
-
-  test('Traditional Chinese is NOT mainland', () => {
-    // The decision under test: these users get the full provider list and every model.
-    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK', 'zh-Hant']) {
-      expect(resolveRegion({ LANG: loc }), loc).toBe('global')
-    }
-  })
-
-  test('a Latin-script language is not mainland', () => {
-    for (const loc of ['en_US.UTF-8', 'ja_JP.UTF-8', 'de_DE.UTF-8', 'ko_KR.UTF-8']) {
-      expect(resolveRegion({ LANG: loc }), loc).toBe('global')
-    }
-  })
-})
-
-describe('foreign MODELS are withheld inside domestic providers', () => {
-  // Provider-level scoping is not enough: `qiniu-ai` resells foreign models, so a
-  // mainland list built from providers alone would still offer Claude and Gemini.
+describe('foreign MODELS are never displayed on the mainland', () => {
+  // The provider rules decide which ROWS exist; this decides what a visible row may
+  // list, which is what catches a live `/models` answer the static filter never saw.
 
   test('the vendored namespaces and bare prefixes resolve as expected', () => {
     const foreign = ['openai/gpt-5', 'anthropic/claude-x', 'google/gemini-3-pro', 'x-ai/grok-4',
       'claude-4.5-sonnet', 'gemini-2.5-pro', 'gpt-oss-120b', 'gpt-5-mini', 'grok-4.1-fast',
       'mistral-large-latest', 'meta-llama/llama-4', 'nvidia/nemotron-3-ultra-550b-a55b0-free']
-    for (const id of foreign) expect(isForeignModelId(id), id).toBe(true)
+    for (const id of foreign) {
+      expect(modelOrigin(id), id).toBe('foreign')
+      expect(isForeignModelId(id), id).toBe(true)
+    }
   })
 
   test('domestic models survive, including reseller-wrapped ones', () => {
@@ -370,33 +501,33 @@ describe('foreign MODELS are withheld inside domestic providers', () => {
       'moonshotai/Kimi-K2.5', 'inclusionAI/Ling-flash-2.0',
       // SiliconFlow's premium tier wraps a DOMESTIC model in a reseller prefix.
       'Pro/deepseek-ai/DeepSeek-V3', 'Pro/moonshotai/Kimi-K2.5']
-    for (const id of domestic) expect(isForeignModelId(id), id).toBe(false)
+    for (const id of domestic) {
+      expect(modelOrigin(id), id).toBe('domestic')
+      expect(isForeignModelId(id), id).toBe(false)
+    }
   })
 
-  test('an unclassified id counts as foreign, so a refresh cannot leak one', () => {
+  test('an unclassified id counts as foreign in a displayed list', () => {
     // The failure that matters for compliance is SHOWING a foreign model; hiding an
     // unclassified domestic one is visible and fixed by extending the tables.
     expect(isForeignModelId('some-new-vendor/model-x')).toBe(true)
     expect(isForeignModelId('brandnew-1.0')).toBe(true)
   })
 
-  test('the filter is a no-op off the mainland', () => {
+  test('the filter is a no-op off the mainland, and for a hand-configured route', () => {
     const models = [{ id: 'gpt-5' }, { id: 'qwen3-max' }]
-    expect(mainlandModels(models, 'global')).toBe(models)
-    expect(mainlandModels(models, 'cn').map((m) => m.id)).toEqual(['qwen3-max'])
+    expect(mainlandModels(models, { current: 'global' })).toBe(models)
+    expect(mainlandModels(models, { current: 'cn', handConfigured: true })).toBe(models)
+    expect(mainlandModels(models, { current: 'cn' }).map((model) => model.id)).toEqual(['qwen3-max'])
   })
 
-  test('what the mainland actually loses from its own catalogue is pinned', () => {
-    // Measured 2026-11-26: 30 foreign ids inside `qiniu-ai`, 0 inside `siliconflow-cn`
-    // (its Gemma / gpt-oss rows live on the INTERNATIONAL `siliconflow`, withheld as a
-    // provider). Pinned so a catalogue refresh that adds foreign models to a domestic
-    // aggregator shows up here rather than in a user's model list.
-    const hidden = (route: string): number => {
-      const rows = [...TEMPLATES, ...readTemplates('china-gateway-templates.json')]
-      const row = rows.find((template) => template.route === route) as { models?: { id: string }[] } | undefined
-      return (row?.models ?? []).filter((model) => isForeignModelId(model.id)).length
+  test('every mainland-endpoint catalogue that stays visible is clean', () => {
+    // The provider rule already guarantees this; pinning it here keeps a refresh that
+    // adds a foreign model to a VISIBLE domestic row from being filtered silently.
+    const withheld = withheldOnCn()
+    for (const template of SHIPPED) {
+      if (!MAINLAND_ROUTES.has(template.route) || withheld.has(template.route)) continue
+      expect(offersForeignModels(template), template.route).toBe(false)
     }
-    expect(hidden('qiniu-ai')).toBe(30)
-    expect(hidden('siliconflow-cn')).toBe(0)
   })
 })

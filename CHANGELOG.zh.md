@@ -11,22 +11,17 @@ minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 
 ### 新增
 
-- **简体中文系统只提供国内模型供应商，以满足合规要求** —— Claude、GPT、Gemini、Grok 以及全部境外中转站都不会出现在 `/models`；其它系统语言（含繁体中文）则保留全部 64 个供应商与全部模型。
-- **国内聚合商内部的境外模型也一并拦掉** —— 国内用户的 `qiniu-ai` 不再列出 `openai/gpt-5`、`claude-4.5-sonnet`、`gemini-2.5-pro`、`gpt-oss-*`、`x-ai/grok-*`（移除 30 条），否则转售型聚合商会把这些模型从供应商层过滤里漏过去。
-- **`QIALIKE_REGION=cn|global` 可对单次运行覆盖判定** —— 判定是从系统语言推测的，猜错时必须能在不改系统语言的前提下救回来。
-- **`scripts/release/verify-provider-region.py` 重新采集这些测量** —— 解析每个内置端点的 IP、逐个查归属地，与表不一致就失败。
+- **为满足相关合规要求，按区域展示可使用的模型供应商**。
+- **`QIALIKE_REGION=cn|global` 可覆盖区域判定** —— 单次运行用环境变量，长期生效写 `qialike.json` 的 `"region"`。
 
 ### 变更
 
-- **「国内」按托管位置判定，不按公司、也不按 TLD** —— 实测：`api.kimi.com` 是 Kimi 的**国内**端点（海外是 `api.kimi.ai`），`api.xiaomimimo.com` 与 `token-plan-cn` 解析到同一批中国电信主机。19 条国内条目全部实测托管在境内，且没有一条境内端点被漏掉。
-- **国内提供 `alibaba-cn` 而不提供 `alibaba`**，尽管同属阿里 —— 与月之暗面、智谱、MiniMax、阶跃、小米同构：`.cn` / `-cn` 那些行才是国内端点。
+- **5 个无内置端点的行从供应商中删除** —— `azure`、`google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway`，供应商总数 63 → 58。
+- **`region` 与 `QIALIKE_REGION` 同时存在时以配置文件为准** —— 两处任一处拼错都退回系统语言判定，而不是钉死某一侧。
 
 ### 修复
 
-- **最初的判定按 TLD 分类，把 Kimi 判反了** —— `.com` 被当成境外，结果藏掉了国内用户唯一能用的 Kimi Code 端点，同时让境外用户**完全没有** Kimi Code 可用；现在由 `kimi-coding-intl`（`api.kimi.ai`）服务另一侧。
-- **网关插件完全绕过了过滤** —— OpenRouter、Groq、Cerebras、Together、Vercel、Cloudflare 两行、Azure 与 OpenCode 都是在组合建成**之后**由插件注册的，国内机器照样列得出来；过滤现在每次读取都跑在合并后的目录上。
-- **手工配置的境外中转站也会被挡** —— `qialike.json` 里的 `opencode-zen` 仍是境外端点，因此与模板同等处理；自建路由（`local-qwen35-*`）与内置 DeepSeek 路由不受影响。
-- **5 个无内置端点的行在国内保持屏蔽** —— `azure`、`google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway` 需要用户自填 baseURL，托管位置无法测量，「未知」按「非国内」处理；代价写进了钉住它的测试——国内的 Azure 世纪互联部署用不了 `azure` 这一行。
+- **手工配置的中转站与模型清单不再被拦截** —— 只有 `/models` 点选激活时写入的那份复印件仍受区域限制，因为它就是模板本身。
 
 ## [0.16.0] - 2026-11-09
 

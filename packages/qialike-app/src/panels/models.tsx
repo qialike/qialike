@@ -440,9 +440,9 @@ function connectKey(k: RawKey): boolean {
     if (k.return) {
       const picked = store.selectProviderList()
       if (picked !== undefined) {
-        // Deployment-configured providers (Azure/Cloudflare/Vertex…) need a
-        // base URL the user must supply: open the pre-filled custom form
-        // instead of the bare key dialog.
+        // Deployment-configured providers need a base URL the user must
+        // supply (`cloudflare-workers-ai` is the only shipped row left): open
+        // the pre-filled custom form instead of the bare key dialog.
         if (picked.needsBaseURL) store.startProviderFormForTemplate(picked.provider)
         else store.openKeyDialog(picked.provider, picked.name, picked.configured)
       }

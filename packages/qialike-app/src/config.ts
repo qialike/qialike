@@ -87,14 +87,19 @@ export type SidebarMode = 'auto' | 'on' | 'off'
  *  (`settings.register(ns, schema)`), and qialike kept its own switches there.
  *  0.1.7 removed that capability — a section now belongs to a plugin's own
  *  `Config` — so they live in the config file this app already owns. */
+// `azure` was a section here until 0.16.1, when the Azure row itself was removed from
+// the catalogue (one of the five deployment-configured rows that ship no endpoint —
+// user call, 2026-11-26). The switch had nothing left to switch, so it went WITH the
+// row. A `qialike-azure` section left in an old `settings.yaml` is simply not migrated
+// any more: it names an unknown namespace, and inventing a use for it would be worse
+// than leaving it where it is.
 export type PluginSectionKey =
-  | 'llm' | 'opencode' | 'azure' | 'china_gateways' | 'foreign_gateways' | 'theme' | 'update' | 'bee'
+  | 'llm' | 'opencode' | 'china_gateways' | 'foreign_gateways' | 'theme' | 'update' | 'bee'
 
 /** The settings namespace each section used to be registered under. */
 export const SECTION_NAMESPACES: Record<PluginSectionKey, readonly string[]> = {
   llm: ['qialike-llm'],
   opencode: ['qialike-opencode'],
-  azure: ['qialike-azure'],
   china_gateways: ['qialike-china-gateways'],
   foreign_gateways: ['qialike-foreign-gateways'],
   theme: ['qialike-theme'],
@@ -108,12 +113,23 @@ export interface TuiConfig {
   resume_last?: boolean
   /** Provider routes hidden from the /models first-level list (persisted). */
   hidden_providers?: string[]
+  /**
+   * Which region this machine is treated as, when the system-language guess is wrong.
+   *
+   * `cn` offers the mainland providers only; `global` offers every provider and every
+   * model. Written here by hand it is a REMEDY (user call, 2026-11-26: "作为补救措施，
+   * 可以在全局配置文件中设置吗"), so qialike only ever READS it: the guess is what the
+   * app chose, and overwriting the user's correction would take the escape hatch away.
+   * The value is validated by `region.ts` (which also accepts `china` / `mainland` /
+   * `intl` / `world`), so an unrecognised spelling falls back to detection instead of
+   * scoping the directory down to the wrong list.
+   */
+  region?: 'cn' | 'global'
   /** Right-sidebar visibility mode (persisted). */
   sidebar_mode?: SidebarMode
   /** LLM provider routes/templates (`TuiLlmSection`, typed at its consumer). */
   llm?: Record<string, unknown>
   opencode?: { enabled?: boolean }
-  azure?: { enabled?: boolean }
   china_gateways?: { enabled?: boolean }
   foreign_gateways?: { enabled?: boolean }
   theme?: { colorscheme?: string; colors?: Record<string, string> }
@@ -241,6 +257,19 @@ export function onSectionChange(key: PluginSectionKey, listener: () => void): ()
 export function readHiddenProviders(): string[] {
   const list = readConfig().hidden_providers
   return Array.isArray(list) ? list.filter((route): route is string => typeof route === 'string') : []
+}
+
+/**
+ * The hand-written region override from the global config file, unvalidated.
+ *
+ * Deliberately `unknown`: `region.ts` owns the spelling table (and the decision that an
+ * unrecognised value must fall through to detection, not pin a region), and splitting
+ * it across two files would give the two readers different opinions. Read once per run
+ * by `region()`, so an edit takes effect on the next launch.
+ * @returns the raw `region` value, or `undefined` when the file has none.
+ */
+export function readRegionSetting(): unknown {
+  return readConfig().region
 }
 
 /** Persist the hidden-provider route list (best-effort, merged into the config). */

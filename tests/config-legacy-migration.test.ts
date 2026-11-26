@@ -59,8 +59,6 @@ qialike-llm:
       apiKeyEnv: OPENROUTER_API_KEY
 qialike-theme:
   colorscheme: gruvbox
-qialike-azure:
-  enabled: false
 qialike-opencode:
   enabled: false
 qialike-china-gateways:
@@ -80,7 +78,6 @@ describe('legacy settings.yaml -> qialike.json', () => {
     expect((cfg.llm as { providers?: Record<string, { displayName?: string }> }).providers?.openrouter?.displayName)
       .toBe('OpenRouter')
     expect((cfg.theme as { colorscheme?: string }).colorscheme).toBe('gruvbox')
-    expect((cfg.azure as { enabled?: boolean }).enabled).toBe(false)
     expect((cfg.opencode as { enabled?: boolean }).enabled).toBe(false)
     expect((cfg.china_gateways as { enabled?: boolean }).enabled).toBe(false)
     expect((cfg.foreign_gateways as { enabled?: boolean }).enabled).toBe(false)
@@ -91,7 +88,7 @@ describe('legacy settings.yaml -> qialike.json', () => {
     const marker = cfg.settings_migrated as { from: string; keys: readonly string[] }
     expect(marker.from).toBe('settings.yaml')
     expect([...marker.keys].sort()).toEqual(
-      ['azure', 'china_gateways', 'foreign_gateways', 'llm', 'opencode', 'theme', 'update'])
+      ['china_gateways', 'foreign_gateways', 'llm', 'opencode', 'theme', 'update'])
   })
 
   test('a value already in qialike.json is never overwritten', () => {
@@ -139,11 +136,23 @@ describe('legacy settings.yaml -> qialike.json', () => {
     expect((readJson().theme as { colorscheme?: string }).colorscheme).toBe('gruvbox')
   })
 
-  test('a non-mapping section is skipped; the rest still move', () => {
-    writeSettings('qialike-azure: [not, a, mapping]\nqialike-theme:\n  colorscheme: gruvbox\n')
+  test('a removed section (qialike-azure) is left where it is, not transplanted', () => {
+    // The Azure row was deleted in 0.16.1, and its switch went with it. A stale
+    // `qialike-azure` key in an old settings.yaml must not resurrect an `azure`
+    // section this build does not read — the marker then records only what moved.
+    writeSettings('qialike-azure:\n  enabled: false\nqialike-theme:\n  colorscheme: gruvbox\n')
     migrateLegacySettings()
     const cfg = readJson()
     expect(cfg.azure).toBeUndefined()
+    expect((cfg.theme as { colorscheme?: string }).colorscheme).toBe('gruvbox')
+    expect((cfg.settings_migrated as { keys: readonly string[] }).keys).toEqual(['theme'])
+  })
+
+  test('a non-mapping section is skipped; the rest still move', () => {
+    writeSettings('qialike-china-gateways: [not, a, mapping]\nqialike-theme:\n  colorscheme: gruvbox\n')
+    migrateLegacySettings()
+    const cfg = readJson()
+    expect(cfg.china_gateways).toBeUndefined()
     expect((cfg.theme as { colorscheme?: string }).colorscheme).toBe('gruvbox')
     expect((cfg.settings_migrated as { keys: readonly string[] }).keys).toEqual(['theme'])
   })

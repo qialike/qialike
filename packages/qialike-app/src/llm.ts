@@ -17,7 +17,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import { onSectionChange, readSection, resolveBeeEnabled } from './config.ts'
-import { hiddenProviderRoutes, mainlandModels } from './region.ts'
+import { hiddenProviderRoutes, isHandConfigured, mainlandModels } from './region.ts'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { logErrorFileOnly } from './log.ts'
@@ -227,9 +227,10 @@ export interface TuiProviderTemplate extends TuiProviderProfile {
   route: string
   /** Human-readable provider name. */
   name: string
-  /** The endpoint is deployment-specific (Azure/Cloudflare/Vertex…): the key
-   *  dialog cannot activate it alone — the user must supply a base URL via the
-   *  custom-provider form, which is opened pre-filled from this template. */
+  /** The endpoint is deployment-specific (`cloudflare-workers-ai` is the only row
+   *  left that ships this way): part of the URL is the user's own account id, so the
+   *  key dialog cannot activate it alone — the user finishes the base URL in the
+   *  custom-provider form, which opens pre-filled from this template. */
   needsBaseURL?: boolean
 }
 
@@ -2083,6 +2084,14 @@ class TuiLlmAdapter extends LlmAdapter {
     return (this.ctx.get('tuiLlmTemplates') as { list(): readonly TuiProviderTemplate[] } | undefined)?.list() ?? []
   }
 
+  /** The same directory BEFORE region scoping — what a configured profile has to be
+   *  compared with to tell "the user's own endpoint" from "an activated template".
+   *  Falls back to the scoped list for a composition that predates the seam. */
+  private unscopedTemplates(): readonly TuiProviderTemplate[] {
+    const service = this.ctx.get('tuiLlmTemplates') as { unscoped?(): readonly TuiProviderTemplate[] } | undefined
+    return service?.unscoped?.() ?? this.templates()
+  }
+
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const profile = this.resolve().get(provider)
     // A template route activated by env key alone (no settings profile yet)
@@ -2092,9 +2101,18 @@ class TuiLlmAdapter extends LlmAdapter {
     const template = this.templates().find((t) => t.route === provider)
     const effective = profile ?? template
     const catalog = effective?.models !== undefined && effective.models.length > 0 ? effective : template
+    // Is this route the USER'S OWN configuration rather than a copy of a shipped
+    // template? If it is, its models are never filtered (user call, 2026-11-26:
+    // "手工配置的模型或者中转站，不被拦截"). The comparison runs against the UNSCOPED
+    // template list, so a profile that copies a withheld template — e.g. `qiniu-ai`
+    // activated before this shipped — is still recognised as a copy and scoped.
+    const handConfigured = isHandConfigured(
+      profile,
+      this.unscopedTemplates().find((t) => t.route === provider),
+    )
     // Region-scoped at the MODEL level: a mainland machine must not be offered the
     // foreign models a domestic aggregator resells (see `region.ts`).
-    const staticModels = mainlandModels(providerModels(catalog)).map((model) => ({
+    const staticModels = mainlandModels(providerModels(catalog), { handConfigured }).map((model) => ({
       provider,
       id: model.id,
       name: model.name ?? model.id,
@@ -2144,7 +2162,7 @@ class TuiLlmAdapter extends LlmAdapter {
         // The live catalogue is the endpoint's own answer, so it can contain foreign
         // models even on a domestic aggregator — scoped here as well, otherwise the
         // probe would silently re-introduce what the static filter removed.
-        const live = mainlandModels(dynamic)
+        const live = mainlandModels(dynamic, { handConfigured })
         const ids = multiProtocol
           ? live.map((model) => model.id)
           : filterDynamicModels(live.map((model) => model.id), {
@@ -2627,14 +2645,31 @@ export function apply(ctx: Context): void {
   // REGION SCOPING (0.16.1). A mainland machine is offered the mainland endpoints
   // only; everywhere else sees every template. Applied in `templateService.list()`
   // rather than seeded here, because the template list GROWS: the foreign aggregation
-  // gateways, OpenCode, the China gateways and Azure all arrive through plugins after
-  // this point, and those are shipped templates that must be scoped like any other —
+  // gateways, OpenCode and the China gateways all arrive through plugins after this
+  // point, and those are shipped templates that must be scoped like any other —
   // a mainland machine must not be offered OpenRouter or Groq merely because they
-  // came from a plugin. A user's OWN rows (`llm.providers` → `profiles()`) are not
-  // templates and are never scoped away.
+  // came from a plugin.
+  //
+  // TWO RULES LIVE IN `region.ts`, NOT HERE. A template whose own catalogue resells a
+  // foreign model is withheld WHOLE (`qiniu-ai`), and a route the USER configured is
+  // never withheld at all (user call, 2026-11-26: "手工配置的模型或者中转站，不被拦截").
+  // The second rule needs the user's profiles, which is why they are passed in below;
+  // `region.ts` decides what counts as hand-configured.
+  //
+  // The configured profiles are cached here and refreshed on every settings change:
+  // `list()` is called once per provider while the catalogue is being assembled, and a
+  // config-file read per provider would put ~62 of them on the startup path.
+  let configuredProfiles: Map<string, TuiProviderProfile> = profiles()
+  const mergedTemplates = (): TuiProviderTemplate[] => [...PROVIDER_TEMPLATES, ...extraTemplates]
+  /** The routes the region withholds on this machine. */
+  const withheldRoutes = (): Set<string> => new Set(hiddenProviderRoutes({
+    templates: mergedTemplates(),
+    configured: configuredProfiles,
+  }))
   let adapterReg: { replace(providers: readonly string[]): void } | undefined
   let directoryReg: { replace(entries: readonly LlmConfigurableProvider[]): void } | undefined
   const reRegister = (): void => {
+    configuredProfiles = profiles()
     adapterReg?.replace(adapterRoutes())
     directoryReg?.replace(directoryEntries(scopedProfiles(), templateService.list()))
   }
@@ -2649,12 +2684,19 @@ export function apply(ctx: Context): void {
       reRegister()
     },
     list(): readonly TuiProviderTemplate[] {
-      const all = [...PROVIDER_TEMPLATES, ...extraTemplates]
-      // `hiddenProviderRoutes` seeds its catalogue from the list it is given, so
-      // passing the merged list is what makes plugin rows scopeable while a route
-      // nobody classified (a fresh user profile) stays visible.
-      const scoped = new Set(hiddenProviderRoutes(all))
-      return all.filter((t) => !hiddenRoutes.has(t.route) && !scoped.has(t.route))
+      // The MERGED list is what gets scoped, so a plugin row is scoped like a built-in
+      // one, and a route nobody classified (a user's own gateway) never is.
+      const withheld = withheldRoutes()
+      return mergedTemplates().filter((t) => !hiddenRoutes.has(t.route) && !withheld.has(t.route))
+    },
+    /** The merged catalogue BEFORE region scoping (a plugin unload still applies).
+     *
+     *  Used by the adapter to tell a hand-configured profile from an activated copy of
+     *  a template: a profile must be compared with the template it was copied from even
+     *  when that template is withheld here, or a pre-upgrade activation of `qiniu-ai`
+     *  would look like the user's own relay. */
+    unscoped(): readonly TuiProviderTemplate[] {
+      return mergedTemplates().filter((t) => !hiddenRoutes.has(t.route))
     },
     /** Mark routes as unloaded (plugin disabled): they leave the adapter, the
      *  directory, and the /models list even when a settings profile exists. */
@@ -2666,21 +2708,25 @@ export function apply(ctx: Context): void {
   }
   ctx.provide('tuiLlmTemplates', templateService)
   /**
-   * Configured profiles minus the ones the region withholds.
+   * The configured profiles minus the routes the region withholds.
    *
-   * A user who wrote `opencode-zen` into `qialike.json` explicitly configured a
-   * FOREIGN relay, and on a mainland machine that endpoint does not work — so it is
-   * dropped here as well, not merely hidden from the directory (user call,
-   * 2026-11-26). The filter is deliberately keyed on the SHIPPED template list:
-   * `local-qwen35-*`-style gateways and any other route qialike does not recognise
-   * survive untouched, because a self-hosted endpoint has no region and blocking one
-   * would break a working setup. `deepseek-official` (always present in the profile
-   * map) is not a template either, so it is never affected.
+   * WHY THE PROFILE MAP IS SCOPED AT ALL — and why it is safe to scope now (user call,
+   * 2026-11-26: "手工配置的模型或者中转站，不被拦截"). `setKey` copies a template's
+   * endpoint and catalogue into `llm.providers` when a provider is activated from
+   * `/models`, so without this filter a mainland user who had activated `qiniu-ai`
+   * before this shipped would keep the aggregator listed in `/models` (and keep it
+   * callable) long after the template row was withheld. The filter cannot touch a
+   * hand-written configuration, because `hiddenProviderRoutes` only names a route
+   * whose profile is NOT hand-configured (`region.ts` → `isHandConfigured`): a relay
+   * of the user's own, a self-hosted gateway, or a profile carrying its own model list
+   * keeps working on any machine.
+   *
+   * An earlier revision dropped a hand-written foreign `opencode-zen` too; that part is
+   * the reversed decision, not this filter.
    * @returns the profiles this machine may serve.
    */
   const scopedProfiles = (): Map<string, TuiProviderProfile> => {
-    const all = [...PROVIDER_TEMPLATES, ...extraTemplates]
-    const withheld = new Set(hiddenProviderRoutes(all))
+    const withheld = withheldRoutes()
     if (withheld.size === 0) return profiles()
     const out = new Map<string, TuiProviderProfile>()
     for (const [route, profile] of profiles()) {

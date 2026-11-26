@@ -9,22 +9,17 @@ preview, a minor bump may carry a breaking change — those are marked `!`.
 
 ### Added
 
-- **A Simplified-Chinese system is offered mainland model providers only, for compliance** — Claude, GPT, Gemini, Grok and every foreign relay are absent from `/models`; any other system language (Traditional Chinese included) keeps all 64 providers and every model.
-- **Foreign models are withheld inside domestic providers too** — a mainland user's `qiniu-ai` no longer lists `openai/gpt-5`, `claude-4.5-sonnet`, `gemini-2.5-pro`, `gpt-oss-*` or `x-ai/grok-*` (30 rows removed), because a reselling aggregator would otherwise smuggle them past a provider-level filter.
-- **`QIALIKE_REGION=cn|global` overrides the decision for one run** — the detection is a guess from the system language, so a wrong guess has to be recoverable without editing the system locale.
-- **`scripts/release/verify-provider-region.py` re-takes the measurements** — it resolves every shipped endpoint, geolocates each address, and fails when the table disagrees with where the endpoints actually live.
+- **Model providers are shown by region, to meet the relevant compliance requirements**.
+- **`QIALIKE_REGION=cn|global` overrides the region** — in the environment for one run, or as `"region"` in `qialike.json` for good.
 
 ### Changed
 
-- **"Mainland" means hosting, not company and not TLD** — measured: `api.kimi.com` is Kimi's *China* endpoint (overseas is `api.kimi.ai`), and `api.xiaomimimo.com` answers from the same China Telecom hosts as `token-plan-cn`. All 19 mainland entries verify as China-hosted, with no China-hosted endpoint missing.
-- **`alibaba-cn` is offered in China while `alibaba` is not**, though both are Alibaba — the same split as Moonshot, Zhipu, MiniMax, StepFun and Xiaomi, whose `.cn`/`-cn` rows are the domestic endpoints.
+- **The five rows that ship no endpoint are removed** — `azure`, `google-vertex`, `databricks`, `snowflake-cortex`, `cloudflare-ai-gateway`; 63 → 58 providers.
+- **The config file outranks `QIALIKE_REGION` when both are set** — a misspelling in either falls back to the system language instead of pinning a side.
 
 ### Fixed
 
-- **The provider set was first classified by TLD, which got Kimi backwards** — `.com` was treated as foreign, hiding the one Kimi Code endpoint a Chinese user can call and leaving non-mainland users with no Kimi Code row at all; `kimi-coding-intl` (`api.kimi.ai`) now serves the other side.
-- **The gateway plugins escaped the filter entirely** — OpenRouter, Groq, Cerebras, Together, Vercel, the Cloudflare gateways, Azure and OpenCode are registered by plugins *after* the composition is built, so a mainland machine still listed them; the filter now runs over the merged catalogue on every read.
-- **A hand-configured foreign relay is withheld too** — an `opencode-zen` entry in `qialike.json` is still a foreign endpoint, so it is dropped like the template; a self-hosted route (`local-qwen35-*`) and the built-in DeepSeek route are never touched.
-- **The five rows with no endpoint stay withheld from the mainland** — `azure`, `google-vertex`, `databricks`, `snowflake-cortex` and `cloudflare-ai-gateway` take a base URL from the user, so their hosting cannot be measured and "unknown" counts as "not mainland"; the cost is named in the test that pins it — a mainland Azure 21Vianet deployment cannot use the `azure` row.
+- **A hand-configured relay or model list is no longer blocked** — only the copy `/models` writes when a provider is activated stays scoped, because that copy is the template itself.
 
 ## [0.16.0] - 2026-11-09
 

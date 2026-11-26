@@ -1,7 +1,7 @@
 /**
- * Which model providers this machine may offer, from its REGION.
+ * Which model providers and models this machine may offer, from its REGION.
  *
- * WHY THIS EXISTS. qialike ships 46 provider templates and every one of them is
+ * WHY THIS EXISTS. qialike ships 44 provider templates and every one of them is
  * reachable from `/models` and "Add provider". In mainland China most of the
  * international gateways are unreachable or unbillable, so listing them is noise at
  * best and a dead end at worst: the user picks OpenAI, pastes a key, and every
@@ -12,26 +12,59 @@
  *
  * HOW "REGION" IS DECIDED — and what it deliberately is NOT.
  * The signal is the SYSTEM LANGUAGE being SIMPLIFIED CHINESE (user call, 2026-11-26:
- * "简体中文才算国内"). This is the same predicate `site-url.ts` uses for choosing a
- * site, and it deliberately EXCLUDES `zh_TW` / `zh_HK` / `zh_MO` / `zh-Hant`: a
- * Traditional-Chinese system is treated as non-mainland, so those users are shown every
- * provider. An earlier revision of this file counted any Chinese; the user narrowed it
- * back, and the narrow reading is what ships.
+ * "简体中文才算国内", restated the same day: "中国内地的用户的判定为系统电脑的语言为简体
+ * 中文，繁体中文不算中国内地"). This is the same predicate `site-url.ts` uses for
+ * choosing a site, and it deliberately EXCLUDES `zh_TW` / `zh_HK` / `zh_MO` /
+ * `zh-Hant`: a Traditional-Chinese system counts as non-mainland and keeps every
+ * provider and every model.
  *
  * It is a choice between two imperfect signals:
  *   * language is what the person actually picked, and it needs no I/O — the same
  *     argument that made `site-url.ts` withdraw time-zone detection;
  *   * it is NOT location. An English-language system in Shanghai therefore gets the
- *     full list. That is accepted: such a user asked for English, and the escape
- *     hatch below is one environment variable away.
+ *     full list. That is accepted: such a user asked for English, and the two escape
+ *     hatches below are one line away.
  * An IP geolocation lookup would be the accurate answer and is ruled out by this
  * repository's standing constraint that startup performs no network I/O
  * (`tests/startup-does-not-probe.test.ts` owns that property).
  *
- * WHAT COUNTS AS MAINLAND — ENDPOINT, NOT COMPANY. A user call, and the stricter of
- * the two readings: `alibaba` (dashscope-intl) and `alibaba-cn` (dashscope) are the
- * same company, but only the second one is served from inside the mainland, so only
- * the second one is offered there.
+ * TWO ESCAPE HATCHES, because a guess from a system locale WILL be wrong for someone.
+ * The decision can be overridden by `QIALIKE_REGION` in the environment (one run) or
+ * by `region` in the global config file `$DSH_HOME/qialike.json` (every run) — user
+ * call, 2026-11-26: "作为补救措施，可以在全局配置文件中设置吗？当全局配置文件中有此项时，
+ * /models 可显示所有的模型". The config file wins when both are present, matching the
+ * precedence `config.ts` documents for every other setting; an unrecognised value in
+ * either place is IGNORED rather than pinned, so a typo cannot silently scope the
+ * directory down to 18 rows. The setting is read once per run: changing it takes
+ * effect on the next launch, like every other boot-time decision.
+ *
+ * WHAT COUNTS AS OFFERABLE — THREE RULES, IN ORDER.
+ *   1. THE ENDPOINT, NOT THE COMPANY. `alibaba` (dashscope-intl) and `alibaba-cn`
+ *      (dashscope) are the same company, but only the second one is served from
+ *      inside the mainland, so only the second one is offered there.
+ *   2. NO FOREIGN MODELS INSIDE — THE AGGREGATOR RULE (user call, 2026-11-26:
+ *      "只要聚合商内部含有境外模型，一并拦截，不显示在 /models 中，不分聚合商是国内的
+ *      还是国外的"). On a mainland machine, a provider whose own catalogue resells a
+ *      foreign model is withheld WHOLE — whether that aggregator's own endpoint is in
+ *      China or abroad. `qiniu-ai` lists 30 of them (`openai/gpt-5`,
+ *      `claude-4.5-sonnet`, `gemini-2.5-pro`, `gpt-oss-*`, `x-ai/grok-*`), so a
+ *      mainland machine does not see `qiniu-ai` at all, not "qiniu-ai minus 30 rows".
+ *      A partial list would still hand the user a catalogue built by a reseller that
+ *      trades in foreign models, which is the thing the rule is about. A non-mainland
+ *      machine keeps every provider and every model, so the rule never fires there.
+ *   3. THE USER'S OWN CONFIGURATION WINS (user call, 2026-11-26: "手工配置的模型或者
+ *      中转站，不被拦截"). A route the user declared in `qialike.json` is not qialike's
+ *      to classify: {@link isHandConfigured} decides whether a configured profile is
+ *      the user's own endpoint (or own model list) rather than a copy of a shipped
+ *      template, and such a profile is never withheld and never filtered.
+ *
+ * NO ROW SHIPS WITHOUT AN ENDPOINT ANY MORE (0.16.1). Five deployment-configured rows
+ * did (`azure`, `google-vertex`, `databricks`, `snowflake-cortex`,
+ * `cloudflare-ai-gateway`): their `baseURL` was empty and the user had to type one, so
+ * their hosting could not be measured — and rather than keep guessing, the user had
+ * them DELETED from the catalogue ("5 个无内置端点的行，从模型供应商中删除"). The
+ * `needsBaseURL` machinery stays for `cloudflare-workers-ai`, whose URL template carries
+ * its own account id, and a custom provider of the user's own is never scoped anyway.
  *
  * THE TABLE IS EXPLICIT BECAUSE NO HOSTNAME RULE WORKS. Not merely because several
  * hosts carry no marker (`*.aliyuncs.com`, `api.stepfun.com`), but because a `.com`
@@ -41,14 +74,22 @@
  * feature. Each entry therefore names its host and what was verified about it, and the
  * test pins the count so a re-classification cannot happen unnoticed.
  *
- * UNKNOWN ROUTES STAY VISIBLE. The table only ever HIDES rows that are known
- * templates. A user's own gateway (`qialike.json` → `llm.providers`, or a plugin's
- * row) has no entry and is therefore always offered, in either region — qialike
- * cannot know where it is served from, and guessing would break a working setup.
+ * UNKNOWN ROUTES STAY VISIBLE. The table only ever hides rows that are known
+ * templates. A route the catalogue does not contain (a user's own gateway
+ * `qialike.json` → `llm.providers`, or a plugin's row) has no entry and is therefore
+ * always offered, in either region — qialike cannot know where it is served from, and
+ * guessing would break a working setup.
+ *
+ * MODEL-LEVEL FILTERING STILL EXISTS, AS THE SAFETY NET. Provider-level hiding cannot
+ * catch a LIVE catalogue: a mainland provider that ships a clean list may answer
+ * `/models` with a foreign row tomorrow. {@link mainlandModels} therefore still drops
+ * foreign ids from what is displayed, so a resume of a reseller's catalogue cannot
+ * leak one, even though the provider it belongs to is already hidden statically.
  *
  * @module @qialike/qialike-app/region
  */
 
+import { readRegionSetting } from './config.ts'
 import { runtimeLocale, systemLanguageIsSimplifiedChinese } from './site-url.ts'
 
 /** A machine's provider region. `cn` means mainland China, `global` everything else. */
@@ -57,6 +98,10 @@ export type Region = 'cn' | 'global'
 /** Environment override, mirroring `QIALIKE_SITE` / `QIALIKE_BEE`: one run, not
  *  persisted. Accepts `cn` / `china` / `mainland`, or `global` / `intl` / `world`. */
 export const REGION_ENV = 'QIALIKE_REGION'
+
+/** Top-level key the same value may take in the global config file
+ *  (`$DSH_HOME/qialike.json`) — the durable form of the override. */
+export const REGION_CONFIG_KEY = 'region'
 
 /**
  * Template routes whose ENDPOINT is served from mainland China.
@@ -75,7 +120,9 @@ export const MAINLAND_ROUTES: ReadonlySet<string> = new Set([
   'minimax-cn',                 // api.minimaxi.com
   'minimax-cn-coding-plan',     // api.minimaxi.com
   'moonshotai-cn',              // api.moonshot.cn
-  'qiniu-ai',                   // api.qnaigc.com (plugin: tui-china-gateways)
+  'qiniu-ai',                   // api.qnaigc.com (plugin: tui-china-gateways) — the
+                                // endpoint is in China, but the catalogue resells
+                                // foreign models, so the aggregator rule withholds it
   'qwen-token-plan-cn',         // token-plan.cn-beijing.maas.aliyuncs.com
   'qialike-bee-cn',             // qialike.cn
   'siliconflow-cn',             // api.siliconflow.cn (plugin: tui-china-gateways)
@@ -99,24 +146,41 @@ export const MAINLAND_ROUTES: ReadonlySet<string> = new Set([
                                 // the Token Plan clusters are region-specific
 ])
 
+/** Parse one region spelling, from either source. `undefined` when unrecognised. */
+function parseRegionValue(value: unknown): Region | undefined {
+  if (typeof value !== 'string') return undefined
+  switch (value.trim().toLowerCase()) {
+    case 'cn': case 'china': case 'mainland': return 'cn'
+    case 'global': case 'intl': case 'world': return 'global'
+    default: return undefined
+  }
+}
+
 /**
- * Decide this machine's region.
+ * Decide this machine's region from explicit inputs. PURE: it reads no file, so the
+ * precedence below can be tested without a home directory.
  *
- * Precedence: explicit override → system language → `global`.
+ * Precedence: config file value → environment → system language → `global`.
  * @param env - environment to read (`QIALIKE_REGION`, then the locale variables).
  * @param intlLocale - the runtime's locale; defaults to {@link runtimeLocale}.
+ * @param configRegion - the raw `region` value from the global config file, when it
+ *   has one; {@link region} passes {@link readRegionSetting} here.
  * @returns `'cn'` for a mainland machine, `'global'` otherwise.
  */
 export function resolveRegion(
   env: NodeJS.ProcessEnv = process.env,
   intlLocale: string | undefined = runtimeLocale(),
+  configRegion?: unknown,
 ): Region {
-  const explicit = (env[REGION_ENV] ?? '').trim().toLowerCase()
-  if (explicit === 'cn' || explicit === 'china' || explicit === 'mainland') return 'cn'
-  if (explicit === 'global' || explicit === 'intl' || explicit === 'world') return 'global'
-  // Unrecognised values fall through to detection rather than pinning a region — the
-  // same rule `site-url.ts` applies to an unparsable `QIALIKE_SITE`, and the safer
-  // half: a typo must not silently scope the directory down to 14 rows.
+  // The config file outranks the environment for every other setting in this app
+  // (`config.ts` documents that order), and one order is better than two.
+  const configured = parseRegionValue(configRegion)
+  if (configured !== undefined) return configured
+  const explicit = parseRegionValue(env[REGION_ENV])
+  if (explicit !== undefined) return explicit
+  // Unrecognised values in EITHER source fall through to detection rather than
+  // pinning a region — the same rule `site-url.ts` applies to an unparsable
+  // `QIALIKE_SITE`, and the safer half: a typo must not silently scope the directory.
   return systemLanguageIsSimplifiedChinese(env, intlLocale) ? 'cn' : 'global'
 }
 
@@ -124,40 +188,108 @@ export function resolveRegion(
  *  composition asks once per registration pass. */
 let resolved: Region | undefined
 export function region(): Region {
-  resolved ??= resolveRegion()
+  resolved ??= resolveRegion(process.env, runtimeLocale(), readRegionSetting())
   return resolved
 }
 
-/** The shipped template catalogue, as a set — the only routes that can be scoped. */
-let catalogue: ReadonlySet<string> | undefined
+/* ── provider-level scoping ─────────────────────────────────────────────────── */
 
-/**
- * Record the routes this build ships as templates.
- *
- * Called once, from the composition, before {@link hiddenProviderRoutes}. Splitting it
- * out is what keeps the "unknown stays visible" rule honest: a route the catalogue
- * does not contain can never be hidden, however it got into the composition (a
- * plugin's row, a user's own gateway).
- * @param routes - every shipped template route.
- */
-export function setTemplateCatalogue(routes: readonly string[]): void {
-  catalogue = new Set(routes)
+/** The part of a shipped template this module needs to judge it. */
+export interface ScopableTemplate {
+  /** Provider route key. */
+  route: string
+  /** The endpoint the template ships; empty only for a `needsBaseURL` row
+   *  (`cloudflare-workers-ai`, whose URL carries the user's account id). */
+  baseURL?: string
+  /** The catalogue the template ships — the evidence for the aggregator rule. */
+  models?: readonly { id: string }[]
+}
+
+/** The part of a configured profile this module needs to judge it. */
+export interface ConfiguredRoute {
+  /** Endpoint the user configured. */
+  baseURL?: string
+  /** Model list the user configured (absent when the profile only adds settings). */
+  models?: readonly { id: string }[]
+}
+
+/** Everything {@link hiddenProviderRoutes} needs to know. */
+export interface ScopingRequest {
+  /** The shipped templates — merged core + plugin, never the user's own rows. */
+  templates: readonly ScopableTemplate[]
+  /** Profiles from `qialike.json` → `llm.providers`, for the hand-configured rule. */
+  configured?: ReadonlyMap<string, ConfiguredRoute>
+  /** The machine's region; defaults to {@link region}. */
+  current?: Region
 }
 
 /**
- * Whether one template route may be offered in a region.
+ * Whether a configured route is the USER'S OWN, rather than an activated copy of a
+ * shipped template.
  *
- * Only meaningful for a route this build ships as a template; anything else is always
- * offered, because qialike cannot know where a third-party endpoint is served from
- * and hiding a working one would be worse than listing an unreachable one.
- * @param route - the provider route key.
- * @param current - the machine's region.
- * @returns `false` only for a sub-scoped catalogue row; unknown routes are `true`.
+ * WHY THIS DISTINCTION (user call, 2026-11-26): "手工配置的模型或者中转站，不被拦截" —
+ * a hand-written relay or a hand-picked model list must keep working. But clicking a
+ * provider in `/models` and pasting a key ALSO writes a profile (`setKey` copies the
+ * template's endpoint and catalogue into `llm.providers`), and treating that copy as
+ * the user's own endpoint would re-admit exactly the rows rules 1–2 withhold — the
+ * mainland user who activated `qiniu-ai` before this shipped would keep its 30 foreign
+ * models. So the test is on the CONTENT, not on the mere presence of an entry:
+ *
+ *   * no shipped template for the route → the user's own (a custom gateway);
+ *   * a different `baseURL` → the user's own endpoint (a relay, a proxy, a mirror);
+ *   * a different model list (including none at all) → the user's own catalogue.
+ *
+ * A profile that reproduces its template is an activation, and is scoped like the
+ * template. Note the asymmetry this buys: hand-writing the SAME endpoint and SAME
+ * models as a withheld template is still withheld — there is nothing user-specific
+ * left to preserve in that case.
+ * @param profile - the configured profile, if the user has one for this route.
+ * @param template - the shipped template for the route, if any.
+ * @returns `true` when the route is the user's own configuration.
  */
-export function providerOffered(route: string, current: Region): boolean {
-  if (current === 'global') return true
-  if (catalogue !== undefined && !catalogue.has(route)) return true
-  return MAINLAND_ROUTES.has(route)
+export function isHandConfigured(
+  profile: ConfiguredRoute | undefined,
+  template: ScopableTemplate | undefined,
+): boolean {
+  if (profile === undefined) return false
+  if (template === undefined) return true
+  if ((profile.baseURL ?? '').trim() !== (template.baseURL ?? '').trim()) return true
+  const configured = (profile.models ?? []).map((model) => model.id).join('\n')
+  const shipped = (template.models ?? []).map((model) => model.id).join('\n')
+  return configured !== shipped
+}
+
+/**
+ * Whether one template ships a model that belongs to a foreign supplier.
+ *
+ * THE AGGREGATOR RULE, and it only counts KNOWNS: an id this module has never
+ * classified does not hide a provider (it is still removed from the displayed list by
+ * {@link mainlandModels}, where "unknown" is the safe side). Hiding a whole provider on
+ * a guess would take 47 domestic models away because of one unfamiliar name.
+ * @param template - a shipped template.
+ * @returns `true` when the template's own catalogue carries a known foreign model.
+ */
+export function offersForeignModels(template: ScopableTemplate): boolean {
+  return (template.models ?? []).some((model) => modelOrigin(model.id) === 'foreign')
+}
+
+/**
+ * Whether one template is withheld on a mainland machine.
+ *
+ * The order of the checks is the order of the rules at the top of this module: the
+ * user's own configuration first (never withhold it), then the endpoint, then the
+ * catalogue.
+ * @param template - a shipped template.
+ * @param profile - the user's profile for this route, when there is one.
+ * @returns `true` when the row is withheld.
+ */
+function withheldTemplate(
+  template: ScopableTemplate,
+  profile: ConfiguredRoute | undefined,
+): boolean {
+  if (isHandConfigured(profile, template)) return false
+  if (!MAINLAND_ROUTES.has(template.route)) return true
+  return offersForeignModels(template)
 }
 
 /**
@@ -166,58 +298,42 @@ export function providerOffered(route: string, current: Region): boolean {
  * Only rows from the shipped catalogue can be hidden; everything else is left alone.
  * The caller unions this into the composition's hidden set, which is what removes a
  * route from the adapter, the configurable directory, and `/models` at once.
- * @param templates - the shipped templates (never a merged list that includes plugin
- *   or user rows, or those would be scoped away too).
- * @param current - the machine's region; defaults to {@link region}.
+ * @param request - the shipped templates, the user's profiles, and the region.
  * @returns the routes to hide; empty on a non-mainland machine.
  */
-export function hiddenProviderRoutes(
-  templates: readonly { route: string }[],
-  current: Region = region(),
-): readonly string[] {
-  if (current === 'global') return []
-  setTemplateCatalogue(templates.map((template) => template.route))
-  return templates
+export function hiddenProviderRoutes(request: ScopingRequest): readonly string[] {
+  const current = request.current ?? region()
+  if (current !== 'cn') return []
+  return request.templates
+    .filter((template) => withheldTemplate(template, request.configured?.get(template.route)))
     .map((template) => template.route)
-    .filter((route) => !providerOffered(route, current))
-}
-
-/**
- * The same question for ONE shipped route, without seeding the catalogue first.
- *
- * Used by the composition's dynamic path, where the template list grows as plugins
- * mount (the foreign aggregation gateways, OpenCode, the China gateways, Azure). Those
- * rows are shipped templates, not user configuration, so they are scoped like any
- * other — a mainland machine must not be offered OpenRouter or Groq merely because
- * they arrive through a plugin instead of the built-in JSON.
- * @param route - the provider route key.
- * @param current - the machine's region.
- * @returns whether the row may be offered.
- */
-export function isMainlandRoute(route: string): boolean {
-  return MAINLAND_ROUTES.has(route)
 }
 
 /* ── model-level scoping ──────────────────────────────────────────────────────
  *
- * WHY PROVIDER-LEVEL IS NOT ENOUGH. Domestic AGGREGATORS resell foreign models: on a
- * mainland machine `qiniu-ai` alone lists 30 of them — `openai/gpt-5`, `claude-4.5-sonnet`,
- * `gemini-2.5-pro`, `gpt-oss-120b`, `x-ai/grok-4.1-fast`. Hiding foreign PROVIDERS while
- * showing that row would leave the compliance requirement (user: "模型供应商列表不应呈现
- * 国外模型") unmet — the list would still offer Claude and Gemini.
+ * WHY THIS SURVIVES THE PROVIDER RULE. Rules 1–2 decide what STATIC rows a mainland
+ * machine sees, and rule 2 already removes every provider whose shipped catalogue
+ * resells a foreign model. A live `/models` answer is not in that catalogue: a
+ * domestic provider can add a foreign row at the endpoint without qialike shipping a
+ * new template, and the provider is registered by then — removing it mid-session is
+ * not something the adapter can do. So the displayed list is filtered too, which keeps
+ * the visible promise ("no foreign model is offered here") true even then.
  *
- * (Measured, and worth keeping straight: `siliconflow-cn` carries NO foreign model today;
- * the Gemma and gpt-oss rows live on the INTERNATIONAL `siliconflow`, which is withheld
- * as a provider. The filter still runs over it — a live `/models` probe or a future
+ * (Measured, and worth keeping straight: `siliconflow-cn` carries NO foreign model
+ * today; the Gemma and gpt-oss rows live on the INTERNATIONAL `siliconflow`, which is
+ * withheld as a provider. The filter still runs over it — a live probe or a future
  * catalogue refresh can put one there, and this is the layer that catches it.)
  */
+
+/** Model ids grouped by who supplies them. */
+export type ModelOrigin = 'domestic' | 'foreign' | 'unknown'
 
 /**
  * Vendor namespaces (the segment before `/`) that belong to foreign suppliers.
  *
- * Only namespaces that actually occur in the mainland catalogue are listed, plus the
- * obvious neighbours; the test pins that set against the catalogue so a refreshed
- * aggregate cannot quietly introduce an unlisted foreign vendor.
+ * Only namespaces that actually occur in the catalogues are listed, plus the obvious
+ * neighbours; the test pins the set against the catalogues so a refreshed aggregate
+ * cannot quietly introduce an unlisted foreign vendor.
  */
 export const FOREIGN_MODEL_VENDORS: ReadonlySet<string> = new Set([
   'ai21labs', 'amazon', 'anthropic', 'arcee-ai', 'cohere', 'coherelabs', 'google',
@@ -254,9 +370,9 @@ const FOREIGN_BARE_PREFIXES: readonly string[] = [
  * Leading tokens of a BARE id that name a mainland model family.
  *
  * Listed for legibility rather than necessity — an id that is neither foreign-prefixed
- * nor listed here is treated as foreign by {@link isForeignModelId}, so this table is
- * what keeps each domestic family visible. Extend it when a domestic vendor ships a
- * new name (`longcat-2` needs `longcat`).
+ * nor listed here is 'unknown' to {@link modelOrigin}, so this table is what keeps each
+ * domestic family visible. Extend it when a domestic vendor ships a new name
+ * (`longcat-2` needs `longcat`).
  */
 const MAINLAND_BARE_PREFIXES: readonly string[] = [
   'doubao', 'deepseek', 'ernie', 'glm', 'happyhorse', 'hunyuan', 'hy', 'k3', 'kimi',
@@ -271,22 +387,23 @@ function startsWithAny(id: string, prefixes: readonly string[]): boolean {
 }
 
 /**
- * Whether one model id belongs to a foreign supplier.
+ * Classify one model id.
  *
  * Resolution order:
  *   1. a `vendor/...` namespace, once a reseller wrapper (`Pro/`) is stripped —
  *      SiliconFlow's premium rows are `Pro/deepseek-ai/...`, which is DOMESTIC;
  *   2. otherwise the bare id's family prefix, against the two tables above.
  *
- * UNKNOWN COUNTS AS FOREIGN on purpose. The requirement is that a mainland list must
- * not OFFER a foreign model, so the failure that matters is showing one; hiding a
- * domestic model nobody classified is the lesser error, is visible the moment it
- * happens, and is fixed by adding its vendor or prefix to the tables above. The tests
- * pin every current id, so an unknown one cannot appear without this suite going red.
+ * 'unknown' is a real answer, and the two callers treat it differently ON PURPOSE:
+ *   * {@link mainlandModels} withholds it, because for a VISIBLE list the damaging
+ *     error is showing a foreign model (a hidden domestic one is visible and is fixed
+ *     by extending the tables);
+ *   * {@link offersForeignModels} ignores it, because for a WHOLE PROVIDER the damaging
+ *     error is taking a domestic catalogue away over one unfamiliar name.
  * @param id - the model id as the provider spells it.
- * @returns `true` when the model must not be offered on a mainland machine.
+ * @returns who supplies it, as far as the tables can tell.
  */
-export function isForeignModelId(id: string): boolean {
+export function modelOrigin(id: string): ModelOrigin {
   const segments = id.split('/').filter((segment) => segment !== '')
   // Strip reseller wrappers: they name the STORE, not the supplier.
   while (segments.length > 1 && segments[0] !== undefined && ['pro'].includes(segments[0].toLowerCase())) {
@@ -294,28 +411,50 @@ export function isForeignModelId(id: string): boolean {
   }
   if (segments.length > 1 && segments[0] !== undefined) {
     const vendor = segments[0].toLowerCase()
-    if (FOREIGN_MODEL_VENDORS.has(vendor)) return true
-    if (MAINLAND_MODEL_VENDORS.has(vendor)) return false
+    if (FOREIGN_MODEL_VENDORS.has(vendor)) return 'foreign'
+    if (MAINLAND_MODEL_VENDORS.has(vendor)) return 'domestic'
   }
   const bare = segments[segments.length - 1] ?? id
-  if (startsWithAny(bare, FOREIGN_BARE_PREFIXES)) return true
-  if (startsWithAny(bare, MAINLAND_BARE_PREFIXES)) return false
-  return true
+  if (startsWithAny(bare, FOREIGN_BARE_PREFIXES)) return 'foreign'
+  if (startsWithAny(bare, MAINLAND_BARE_PREFIXES)) return 'domestic'
+  return 'unknown'
+}
+
+/**
+ * Whether one model id must not be offered on a mainland machine.
+ *
+ * Unknown counts as foreign here — see {@link modelOrigin} for why the two callers
+ * disagree about that case.
+ * @param id - the model id as the provider spells it.
+ * @returns `true` when the model must not be displayed on a mainland machine.
+ */
+export function isForeignModelId(id: string): boolean {
+  return modelOrigin(id) !== 'domestic'
+}
+
+/** What {@link mainlandModels} needs to know beyond the list itself. */
+export interface ModelScope {
+  /** The machine's region; defaults to {@link region}. */
+  current?: Region
+  /** The route is the user's own configuration, so its models are never filtered
+   *  (rule 3: "手工配置的模型…不被拦截"). */
+  handConfigured?: boolean
 }
 
 /**
  * Drop the models a mainland machine must not be offered.
  *
- * A no-op off the mainland: foreign users keep every model, which is the other half of
- * the requirement ("国外的用户则可显示和使用所有的模型").
+ * A no-op off the mainland, and a no-op for a hand-configured route, which is the other
+ * half of the requirement ("国外的用户则可显示和使用所有的模型").
  * @param models - the catalogue, in the provider's order.
- * @param current - the machine's region; defaults to {@link region}.
- * @returns the same array off the mainland, a filtered copy on it.
+ * @param scope - the region and whether this route is the user's own.
+ * @returns the same array when nothing is scoped, a filtered copy otherwise.
  */
 export function mainlandModels<T extends { id: string }>(
   models: readonly T[],
-  current: Region = region(),
+  scope: ModelScope = {},
 ): readonly T[] {
-  if (current !== 'cn') return models
+  const current = scope.current ?? region()
+  if (current !== 'cn' || scope.handConfigured === true) return models
   return models.filter((model) => !isForeignModelId(model.id))
 }

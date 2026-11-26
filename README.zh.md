@@ -536,18 +536,29 @@ qialike plugin remove-mcp <名字> [--project]
 ### 提供商目录与推理强度声明
 
 `/models` 的 `＋ Add provider` 列出**所有已知提供商**——自研适配器的内置模板加上可加载的网关子插件，共
-**62 家**（61 家模板 + 内置 `deepseek-official` 官方端点）。其中三组由**可加载子插件**提供，都默认开启、
+**58 家**（57 家模板 + 内置 `deepseek-official` 官方端点）。其中两组由**可加载子插件**提供，都默认开启、
 可整体卸载：在 `qialike.json` 写对应开关，模板与已配置路由会一并从 `/models` 与适配器消失。
 
 | 子插件 | 开关 | 提供商 |
 | --- | --- | --- |
 | `tui-opencode-gateways` | `qialike-opencode: { enabled: false }` | OpenCode Zen / Go |
 | `tui-china-gateways` | `qialike-china-gateways: { enabled: false }` | 七牛、硅基流动（含 cn 端点） |
-| `tui-foreign-gateways` | `qialike-foreign-gateways: { enabled: false }` | OpenRouter、Vercel AI Gateway、Cloudflare、Hugging Face、Baseten、Fireworks AI、Together AI、Nvidia、Groq、Cerebras |
+| `tui-foreign-gateways` | `qialike-foreign-gateways: { enabled: false }` | OpenRouter、Vercel AI Gateway、Cloudflare Workers AI、Hugging Face、Baseten、Fireworks AI、Together AI、Nvidia、Groq、Cerebras |
 
 以 OpenAI 兼容协议为主，Anthropic 与 MiniMax 走原生 Messages 协议。DeepSeek 官方端点不在模板
-目录里，由内置 `deepseek-official` 默认路由提供（3 个模型，免配置即用）。另有部署型端点（Vertex AI、
-Databricks、Snowflake Cortex，以及插件提供的 Azure 与 Cloudflare 行）标记 `endpoint required`。
+目录里，由内置 `deepseek-official` 默认路由提供（3 个模型，免配置即用）。现在没有哪一行还要你自己填端点：
+`google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway`、`azure` 这 5 行原本的 `baseURL`
+是空的，已在 0.16.1 从目录里删除——这类部署请用「＋ Add a custom provider」自己添加（自建路由不受区域规则
+限制）。只有 `cloudflare-workers-ai` 标记 `endpoint required`，因为它的 URL 里要填你自己的账号 id。
+
+**区域范围（合规）。** 当系统语言是**简体中文**时，`/models` 只提供托管在境内的提供商：Claude、GPT、
+Gemini、Grok 和所有境外中转站都不出现；**只要聚合商目录里含有境外模型，这一行也整个不显示**——
+`qiniu-ai` 是整条消失，而不是“列出 97 条、藏掉 30 条”，且与该聚合商自身在国内还是国外无关。繁体中文
+（`zh_TW`、`zh_HK`、`zh_MO`、`zh-Hant`）不算国内，其它语言同样不算：这些机器保留全部 58 家提供商与所有
+模型。**自己配置的东西永远不被裁剪**——写在 `qialike.json`（`llm.providers`）里的路由或模型清单（自建端点、
+自己的模型名）照旧可用，模型也不过滤。判定猜错时可以覆盖：单次运行用 `QIALIKE_REGION=cn|global`，长期生效
+则写 `~/.dsh/qialike.json` 的 `"region": "cn"` / `"region": "global"`——两者同时存在时以配置文件为准，
+且都在下次启动时生效。
 
 已配置的 OpenAI 兼容提供商会显示网关**实时模型列表**（动态 `GET {baseURL}/models`，失败或超时回退模板预
 置模型）；OpenCode Zen 是单个条目，展示全部 63 个模型，选中任一模型保存后，请求时按模型自动路由到正确
@@ -569,7 +580,7 @@ API key 经 credentials 服务写入 `~/.dsh/.credentials.yaml`（按各提供�
 | --- | --- |
 | `~/.dsh/bin/qialike` | 程序本体。安装目录固定在此，**刻意不跟随 `$DSH_HOME`**，且 `qialike uninstall` **会保留它**并打印删除它的命令 |
 | 工作区（默认 `cwd`） | agent 读写的地方；`/export` 的输出也写到这里 |
-| `~/.dsh/qialike.json` | 本界面的设置：`resume_last`、`sidebar_mode`、`hidden_providers` |
+| `~/.dsh/qialike.json` | 本界面的设置：`resume_last`、`sidebar_mode`、`hidden_providers`、`region` |
 | `~/.dsh/settings.yaml` | harness 设置 |
 | `~/.dsh/.credentials.yaml` | 各提供商的 API key |
 | `~/.dsh/sessions/` | 会话日志，与 `dsh` 及 web 界面共用同一份 |
