@@ -278,3 +278,40 @@ describe('a user profile that points at a foreign template is withheld too', () 
     expect(source).toContain('directoryEntries(scopedProfiles(), templateService.list())')
   })
 })
+
+describe('rows with a user-supplied endpoint are withheld from the mainland', () => {
+  // DECISION (user call, 2026-11-26): keep them blocked. Five shipped rows carry no
+  // endpoint at all — `needsBaseURL: true`, the user supplies the base URL — so their
+  // hosting is whatever that user types, and qialike cannot measure it. The call is to
+  // treat "unknown hosting" as "not mainland" rather than to pass them through.
+  //
+  // THE COST IS REAL AND NAMED HERE SO NOBODY "FIXES" THIS BY ACCIDENT: a mainland user
+  // who has an Azure 21Vianet (Azure China) deployment cannot use the `azure` row at
+  // all, because it is withheld with its global siblings. Passing these five through
+  // would restore that case at the price of showing five foreign clouds in a mainland
+  // directory; the user weighed that and chose the stricter side.
+  //
+  // Verified with `scripts/release/verify-provider-region.py`, which reports these as
+  // "needsBaseURL / unmeasurable" instead of classifying them — the table is a list of
+  // measurements, and these have nothing to measure.
+
+  /** The five rows that ship `needsBaseURL: true` and no endpoint. */
+  const NO_ENDPOINT = ['azure', 'cloudflare-ai-gateway', 'databricks', 'google-vertex', 'snowflake-cortex']
+
+  test('all five are shipped templates with an empty baseURL', () => {
+    for (const route of NO_ENDPOINT) {
+      const row = [...TEMPLATES, ...readTemplates('azure-templates.json'),
+        ...readTemplates('foreign-gateway-templates.json')]
+        .find((template) => template.route === route) as { baseURL?: string; needsBaseURL?: boolean } | undefined
+      expect(row, `${route} should be shipped`).toBeDefined()
+      expect(row?.baseURL ?? '', `${route} should ship no endpoint`).toBe('')
+      expect(row?.needsBaseURL, `${route} should be a needsBaseURL row`).toBe(true)
+    }
+  })
+
+  test('a mainland machine does not get them, and a global machine does', () => {
+    const withheld = new Set(hiddenProviderRoutes(SHIPPED, 'cn'))
+    for (const route of NO_ENDPOINT) expect(withheld.has(route), route).toBe(true)
+    expect(hiddenProviderRoutes(SHIPPED, 'global')).toEqual([])
+  })
+})

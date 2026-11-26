@@ -16,6 +16,7 @@ minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 - **网关插件完全绕过了属地约束** —— OpenRouter、Groq、Cerebras、Together、Vercel、Cloudflare 两行、Azure 与 OpenCode 都是在组合建成**之后**由插件注册的，国内机器照样列得出来；过滤现在每次读取都跑在合并后的目录上。
 - **手工配置的境外中转站也会被挡** —— `qialike.json` 里的 `opencode-zen` 仍然是国内用不了的境外端点，因此与模板同等处理；自建路由（`local-qwen35-*`）与内置 DeepSeek 路由不受影响。
 - **国内清单从「判断」变成「实测」** —— 新增 `scripts/release/verify-provider-region.py`：解析每个内置端点的 IP 并做归属地核验，与表不一致就失败；当前 19 条全部实测托管在境内，且没有一条境内端点被漏掉。
+- **5 个「端点由用户自填」的行在国内保持屏蔽** —— `azure`、`google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway` 需要用户自填 baseURL，托管位置无法测量，因此「未知」按「非国内」处理。代价写进了钉住它的测试：国内的 Azure 世纪互联部署用不了 `azure` 这一行。
 
 ## [0.16.1] - 2026-11-09
 

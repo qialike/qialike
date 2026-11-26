@@ -14,6 +14,7 @@ preview, a minor bump may carry a breaking change — those are marked `!`.
 - **The gateway plugins escaped region scoping entirely** — OpenRouter, Groq, Cerebras, Together, Vercel, the Cloudflare gateways, Azure and OpenCode are registered by plugins *after* the composition is built, so a mainland machine still listed them; the filter now runs over the merged catalogue on every read.
 - **A hand-configured foreign relay is withheld too** — an `opencode-zen` entry in `qialike.json` is still a foreign endpoint that does not work from the mainland, so it is dropped like the template; a self-hosted route (`local-qwen35-*`) and the built-in DeepSeek route are never touched.
 - **The mainland list is now a measurement, not a guess** — `scripts/release/verify-provider-region.py` resolves every shipped endpoint, geolocates it, and fails when the table disagrees: all 19 entries measure as China-hosted, and no China-hosted endpoint is missing from it.
+- **The five rows that ship no endpoint stay withheld from the mainland** — `azure`, `google-vertex`, `databricks`, `snowflake-cortex` and `cloudflare-ai-gateway` need a base URL from the user, so their hosting cannot be measured; "unknown" counts as "not mainland". The cost is named in the test that pins it: a mainland Azure 21Vianet deployment cannot use the `azure` row.
 
 ## [0.16.1] - 2026-11-09
 
