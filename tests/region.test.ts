@@ -68,11 +68,12 @@ describe('the region comes from the system language, with an explicit override f
     expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('cn')
   })
 
-  test('a non-Chinese language means global', () => {
+  test('a non-Simplified-Chinese language means global', () => {
     expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US')).toBe('global')
-    // NOT `zh_TW` here: a Chinese-language system is mainland whatever its script
-    // (2026-11-26) — that case is pinned in the "whatever the script" suite below.
     expect(resolveRegion({ LANG: 'ja_JP.UTF-8' }, 'en-US')).toBe('global')
+    // Traditional Chinese does NOT count (user call, 2026-11-26: "简体中文才算国内"),
+    // so those systems see every provider. Pinned in the suite below.
+    expect(resolveRegion({ LANG: 'zh_TW.UTF-8' }, 'en-US')).toBe('global')
   })
 
   test('the override wins over the language, in both directions', () => {
@@ -320,29 +321,31 @@ describe('rows with a user-supplied endpoint are withheld from the mainland', ()
   })
 })
 
-describe('a Chinese system is mainland, whatever the script', () => {
-  // User call, 2026-11-26: "当检测到系统语言为中文，则判定为国内用户" — CHINESE, not
-  // "Simplified Chinese". The site-selection predicate next door still excludes
-  // Traditional (a Hong Kong reader is better served by the international site), but a
-  // compliance boundary follows the language, not the deployment's audience. The two
-  // are deliberately separate functions.
+describe('only Simplified Chinese counts as mainland', () => {
+  // User call, 2026-11-26: "简体中文才算国内". An earlier revision of this work counted
+  // ANY Chinese (zh_TW / zh_HK too); the user narrowed it back, and this suite is what
+  // keeps the narrow reading from drifting. The predicate is the same one `site-url.ts`
+  // uses for site selection, so the two questions now share one answer.
 
   test('Simplified Chinese is mainland', () => {
-    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' })).toBe('cn')
-  })
-
-  test('Traditional Chinese is mainland too', () => {
-    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK']) {
+    for (const loc of ['zh_CN.UTF-8', 'zh_SG.UTF-8', 'zh-Hans-CN', 'zh-Hans']) {
       expect(resolveRegion({ LANG: loc }), loc).toBe('cn')
     }
   })
 
-  test('a bare zh is mainland', () => {
+  test('a bare zh is mainland, because that is what an unqualified zh means', () => {
     expect(resolveRegion({ LANG: 'zh' })).toBe('cn')
-    expect(resolveRegion({ LANGUAGE: 'zh_TW:zh:en' })).toBe('cn')
+    expect(resolveRegion({ LANGUAGE: 'zh_CN:zh:en' })).toBe('cn')
   })
 
-  test('non-Chinese languages are not', () => {
+  test('Traditional Chinese is NOT mainland', () => {
+    // The decision under test: these users get the full provider list and every model.
+    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK', 'zh-Hant']) {
+      expect(resolveRegion({ LANG: loc }), loc).toBe('global')
+    }
+  })
+
+  test('a Latin-script language is not mainland', () => {
     for (const loc of ['en_US.UTF-8', 'ja_JP.UTF-8', 'de_DE.UTF-8', 'ko_KR.UTF-8']) {
       expect(resolveRegion({ LANG: loc }), loc).toBe('global')
     }

@@ -11,12 +11,12 @@
  * sees everything.
  *
  * HOW "REGION" IS DECIDED — and what it deliberately is NOT.
- * The signal is the SYSTEM LANGUAGE being CHINESE — any script (user call,
- * 2026-11-26: "当检测到系统语言为中文，则判定为国内用户"). This uses
- * `systemLanguageIsChinese` from `site-url.ts`, NOT the `isSimplifiedChinese` predicate
- * that file uses for site selection: a Traditional-Chinese system is outside the .cn
- * deployment's intended audience but still inside the mainland's regulatory scope, and
- * the two questions are answered separately on purpose (see that module's comment).
+ * The signal is the SYSTEM LANGUAGE being SIMPLIFIED CHINESE (user call, 2026-11-26:
+ * "简体中文才算国内"). This is the same predicate `site-url.ts` uses for choosing a
+ * site, and it deliberately EXCLUDES `zh_TW` / `zh_HK` / `zh_MO` / `zh-Hant`: a
+ * Traditional-Chinese system is treated as non-mainland, so those users are shown every
+ * provider. An earlier revision of this file counted any Chinese; the user narrowed it
+ * back, and the narrow reading is what ships.
  *
  * It is a choice between two imperfect signals:
  *   * language is what the person actually picked, and it needs no I/O — the same
@@ -49,7 +49,7 @@
  * @module @qialike/qialike-app/region
  */
 
-import { runtimeLocale, systemLanguageIsChinese } from './site-url.ts'
+import { runtimeLocale, systemLanguageIsSimplifiedChinese } from './site-url.ts'
 
 /** A machine's provider region. `cn` means mainland China, `global` everything else. */
 export type Region = 'cn' | 'global'
@@ -117,7 +117,7 @@ export function resolveRegion(
   // Unrecognised values fall through to detection rather than pinning a region — the
   // same rule `site-url.ts` applies to an unparsable `QIALIKE_SITE`, and the safer
   // half: a typo must not silently scope the directory down to 14 rows.
-  return systemLanguageIsChinese(env, intlLocale) ? 'cn' : 'global'
+  return systemLanguageIsSimplifiedChinese(env, intlLocale) ? 'cn' : 'global'
 }
 
 /** Memoised {@link resolveRegion}: the answer cannot change during a run, and the

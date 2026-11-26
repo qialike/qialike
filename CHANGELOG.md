@@ -9,7 +9,7 @@ preview, a minor bump may carry a breaking change — those are marked `!`.
 
 ### Added
 
-- **A Chinese system is offered mainland model providers only, for compliance** — Simplified *and* Traditional Chinese count as mainland, so Claude, GPT, Gemini, Grok and every foreign relay are absent from `/models`; any other system language keeps all 64 providers and every model.
+- **A Simplified-Chinese system is offered mainland model providers only, for compliance** — Claude, GPT, Gemini, Grok and every foreign relay are absent from `/models`; any other system language (Traditional Chinese included) keeps all 64 providers and every model.
 - **Foreign models are withheld inside domestic providers too** — a mainland user's `qiniu-ai` no longer lists `openai/gpt-5`, `claude-4.5-sonnet`, `gemini-2.5-pro`, `gpt-oss-*` or `x-ai/grok-*` (30 rows removed), because a reselling aggregator would otherwise smuggle them past a provider-level filter.
 - **`QIALIKE_REGION=cn|global` overrides the decision for one run** — the detection is a guess from the system language, so a wrong guess has to be recoverable without editing the system locale.
 - **`scripts/release/verify-provider-region.py` re-takes the measurements** — it resolves every shipped endpoint, geolocates each address, and fails when the table disagrees with where the endpoints actually live.
