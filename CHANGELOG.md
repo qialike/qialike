@@ -5,6 +5,18 @@ Notable changes to qialike, newest first. This file starts at **0.6.0**.
 Versioning is [SemVer](https://semver.org/). While the embedded DeepSeek Harness is a developer
 preview, a minor bump may carry a breaking change — those are marked `!`.
 
+## [0.16.1] - 2026-11-09
+
+### Added
+
+- **The provider list follows the machine's region** — a Simplified-Chinese system is offered the 14 mainland endpoints only, everything else sees all 46, so a `/models` list no longer fills with gateways that cannot be reached or paid for from where the machine is.
+- **`QIALIKE_REGION=cn|global` overrides the decision for one run** — the classification is a guess from the system language, so a wrong guess has to be recoverable without editing the system locale.
+
+### Changed
+
+- **"Mainland" means the ENDPOINT, not the company** — `alibaba-cn` is offered in China while `alibaba` (the international dashscope host) is not, even though both belong to Alibaba; the same split applies to Moonshot, Zhipu, MiniMax, StepFun and Xiaomi.
+- **Providers you configured yourself are never scoped away** — a route that is not one of the shipped templates (your own gateway, or a plugin's) has no region and stays offered everywhere.
+
 ## [0.16.0] - 2026-11-09
 
 ### Changed

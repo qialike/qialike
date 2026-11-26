@@ -17,6 +17,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import { onSectionChange, readSection, resolveBeeEnabled } from './config.ts'
+import { hiddenProviderRoutes } from './region.ts'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { logErrorFileOnly } from './log.ts'
@@ -2617,6 +2618,14 @@ export function apply(ctx: Context): void {
   // the one switch: they are one product, and a user who turned Bee off does not
   // want the mainland row left behind.
   if (!resolveBeeEnabled()) for (const route of QIALIKE_BEE_ROUTES) hiddenRoutes.add(route)
+  // REGION SCOPING (0.16.1). A mainland machine is offered the mainland endpoints
+  // only; everywhere else sees all 46 templates. The set is the same one the Bee
+  // switch above uses, because all three consumers — the adapter's routes, the
+  // configurable directory, and `/models` — read it: hiding here is what makes a
+  // foreign row absent from "Add provider" AND unusable via `--model`. Routes the
+  // region table does not know (a user's own gateway, a plugin's rows) are never
+  // touched, so a working custom endpoint cannot be scoped away by mistake.
+  for (const route of hiddenProviderRoutes(PROVIDER_TEMPLATES)) hiddenRoutes.add(route)
   let adapterReg: { replace(providers: readonly string[]): void } | undefined
   let directoryReg: { replace(entries: readonly LlmConfigurableProvider[]): void } | undefined
   const reRegister = (): void => {
