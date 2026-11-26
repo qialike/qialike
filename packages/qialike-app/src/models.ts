@@ -27,6 +27,7 @@ import {
 } from './llm.ts'
 import { effortsFor } from './effort-catalog.ts'
 import { readSection, resolveBeeEnabled, writeSection } from './config.ts'
+import { mainlandModels } from './region.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'tui-models'
@@ -142,7 +143,12 @@ function optionsFor(
   templates: readonly TuiProviderTemplate[],
 ): readonly ModelsModelOption[] {
   const profile = effectiveProfile(route, section, templates)
-  return (profile?.models ?? []).map((model) => modelOption(route, model, profile))
+  // REGION SCOPING AT THE MODEL LEVEL. Hiding foreign providers is not enough on the
+  // mainland: the domestic aggregators resell foreign models (`qiniu-ai` lists
+  // `openai/gpt-5`, `claude-*`, `gemini-*`), and offering those rows would break the
+  // compliance requirement while looking correct at the provider level.
+  const models = mainlandModels(profile?.models ?? [])
+  return models.map((model) => modelOption(route, model, profile!))
 }
 
 /** One provider template offered by the add-provider form's dropdown. */

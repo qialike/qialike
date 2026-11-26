@@ -5,28 +5,26 @@ Notable changes to qialike, newest first. This file starts at **0.6.0**.
 Versioning is [SemVer](https://semver.org/). While the embedded DeepSeek Harness is a developer
 preview, a minor bump may carry a breaking change — those are marked `!`.
 
-## [0.16.2] - 2026-11-09
-
-### Fixed
-
-- **The mainland provider set was classified by TLD, and got Kimi backwards** — `api.kimi.com` is Kimi Code's MAINLAND endpoint (overseas is `api.kimi.ai`), so `.com` meant China there; `kimi-coding` is now offered in China, and a new `kimi-coding-intl` row gives non-mainland machines the `.ai` endpoint they actually need.
-- **Ant Ling and Xiaomi were withheld from the mainland for the same wrong reason** — neither publishes a domestic/overseas pair: ant-ling has one endpoint, and Xiaomi's pay-as-you-go host is shared with ¥/$ pricing by region, so both are offered in China now.
-- **The gateway plugins escaped region scoping entirely** — OpenRouter, Groq, Cerebras, Together, Vercel, the Cloudflare gateways, Azure and OpenCode are registered by plugins *after* the composition is built, so a mainland machine still listed them; the filter now runs over the merged catalogue on every read.
-- **A hand-configured foreign relay is withheld too** — an `opencode-zen` entry in `qialike.json` is still a foreign endpoint that does not work from the mainland, so it is dropped like the template; a self-hosted route (`local-qwen35-*`) and the built-in DeepSeek route are never touched.
-- **The mainland list is now a measurement, not a guess** — `scripts/release/verify-provider-region.py` resolves every shipped endpoint, geolocates it, and fails when the table disagrees: all 19 entries measure as China-hosted, and no China-hosted endpoint is missing from it.
-- **The five rows that ship no endpoint stay withheld from the mainland** — `azure`, `google-vertex`, `databricks`, `snowflake-cortex` and `cloudflare-ai-gateway` need a base URL from the user, so their hosting cannot be measured; "unknown" counts as "not mainland". The cost is named in the test that pins it: a mainland Azure 21Vianet deployment cannot use the `azure` row.
-
 ## [0.16.1] - 2026-11-09
 
 ### Added
 
-- **The provider list follows the machine's region** — a Simplified-Chinese system is offered the 14 mainland endpoints only, everything else sees all 46, so a `/models` list no longer fills with gateways that cannot be reached or paid for from where the machine is.
-- **`QIALIKE_REGION=cn|global` overrides the decision for one run** — the classification is a guess from the system language, so a wrong guess has to be recoverable without editing the system locale.
+- **A Chinese system is offered mainland model providers only, for compliance** — Simplified *and* Traditional Chinese count as mainland, so Claude, GPT, Gemini, Grok and every foreign relay are absent from `/models`; any other system language keeps all 64 providers and every model.
+- **Foreign models are withheld inside domestic providers too** — a mainland user's `qiniu-ai` no longer lists `openai/gpt-5`, `claude-4.5-sonnet`, `gemini-2.5-pro`, `gpt-oss-*` or `x-ai/grok-*` (30 rows removed), because a reselling aggregator would otherwise smuggle them past a provider-level filter.
+- **`QIALIKE_REGION=cn|global` overrides the decision for one run** — the detection is a guess from the system language, so a wrong guess has to be recoverable without editing the system locale.
+- **`scripts/release/verify-provider-region.py` re-takes the measurements** — it resolves every shipped endpoint, geolocates each address, and fails when the table disagrees with where the endpoints actually live.
 
 ### Changed
 
-- **"Mainland" means the ENDPOINT, not the company** — `alibaba-cn` is offered in China while `alibaba` (the international dashscope host) is not, even though both belong to Alibaba; the same split applies to Moonshot, Zhipu, MiniMax, StepFun and Xiaomi.
-- **Providers you configured yourself are never scoped away** — a route that is not one of the shipped templates (your own gateway, or a plugin's) has no region and stays offered everywhere.
+- **"Mainland" means hosting, not company and not TLD** — measured: `api.kimi.com` is Kimi's *China* endpoint (overseas is `api.kimi.ai`), and `api.xiaomimimo.com` answers from the same China Telecom hosts as `token-plan-cn`. All 19 mainland entries verify as China-hosted, with no China-hosted endpoint missing.
+- **`alibaba-cn` is offered in China while `alibaba` is not**, though both are Alibaba — the same split as Moonshot, Zhipu, MiniMax, StepFun and Xiaomi, whose `.cn`/`-cn` rows are the domestic endpoints.
+
+### Fixed
+
+- **The provider set was first classified by TLD, which got Kimi backwards** — `.com` was treated as foreign, hiding the one Kimi Code endpoint a Chinese user can call and leaving non-mainland users with no Kimi Code row at all; `kimi-coding-intl` (`api.kimi.ai`) now serves the other side.
+- **The gateway plugins escaped the filter entirely** — OpenRouter, Groq, Cerebras, Together, Vercel, the Cloudflare gateways, Azure and OpenCode are registered by plugins *after* the composition is built, so a mainland machine still listed them; the filter now runs over the merged catalogue on every read.
+- **A hand-configured foreign relay is withheld too** — an `opencode-zen` entry in `qialike.json` is still a foreign endpoint, so it is dropped like the template; a self-hosted route (`local-qwen35-*`) and the built-in DeepSeek route are never touched.
+- **The five rows with no endpoint stay withheld from the mainland** — `azure`, `google-vertex`, `databricks`, `snowflake-cortex` and `cloudflare-ai-gateway` take a base URL from the user, so their hosting cannot be measured and "unknown" counts as "not mainland"; the cost is named in the test that pins it — a mainland Azure 21Vianet deployment cannot use the `azure` row.
 
 ## [0.16.0] - 2026-11-09
 

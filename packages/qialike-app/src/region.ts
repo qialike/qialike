@@ -11,9 +11,14 @@
  * sees everything.
  *
  * HOW "REGION" IS DECIDED — and what it deliberately is NOT.
- * The signal is the SYSTEM LANGUAGE, reused verbatim from `site-url.ts`
- * (`systemLanguageIsSimplifiedChinese`): Simplified Chinese means mainland. This is a
- * user call (2026-11-23), and it is a choice between two imperfect signals:
+ * The signal is the SYSTEM LANGUAGE being CHINESE — any script (user call,
+ * 2026-11-26: "当检测到系统语言为中文，则判定为国内用户"). This uses
+ * `systemLanguageIsChinese` from `site-url.ts`, NOT the `isSimplifiedChinese` predicate
+ * that file uses for site selection: a Traditional-Chinese system is outside the .cn
+ * deployment's intended audience but still inside the mainland's regulatory scope, and
+ * the two questions are answered separately on purpose (see that module's comment).
+ *
+ * It is a choice between two imperfect signals:
  *   * language is what the person actually picked, and it needs no I/O — the same
  *     argument that made `site-url.ts` withdraw time-zone detection;
  *   * it is NOT location. An English-language system in Shanghai therefore gets the
@@ -44,7 +49,7 @@
  * @module @qialike/qialike-app/region
  */
 
-import { runtimeLocale, systemLanguageIsSimplifiedChinese } from './site-url.ts'
+import { runtimeLocale, systemLanguageIsChinese } from './site-url.ts'
 
 /** A machine's provider region. `cn` means mainland China, `global` everything else. */
 export type Region = 'cn' | 'global'
@@ -112,7 +117,7 @@ export function resolveRegion(
   // Unrecognised values fall through to detection rather than pinning a region — the
   // same rule `site-url.ts` applies to an unparsable `QIALIKE_SITE`, and the safer
   // half: a typo must not silently scope the directory down to 14 rows.
-  return systemLanguageIsSimplifiedChinese(env, intlLocale) ? 'cn' : 'global'
+  return systemLanguageIsChinese(env, intlLocale) ? 'cn' : 'global'
 }
 
 /** Memoised {@link resolveRegion}: the answer cannot change during a run, and the
@@ -191,4 +196,126 @@ export function hiddenProviderRoutes(
  */
 export function isMainlandRoute(route: string): boolean {
   return MAINLAND_ROUTES.has(route)
+}
+
+/* ── model-level scoping ──────────────────────────────────────────────────────
+ *
+ * WHY PROVIDER-LEVEL IS NOT ENOUGH. Domestic AGGREGATORS resell foreign models: on a
+ * mainland machine `qiniu-ai` alone lists 30 of them — `openai/gpt-5`, `claude-4.5-sonnet`,
+ * `gemini-2.5-pro`, `gpt-oss-120b`, `x-ai/grok-4.1-fast`. Hiding foreign PROVIDERS while
+ * showing that row would leave the compliance requirement (user: "模型供应商列表不应呈现
+ * 国外模型") unmet — the list would still offer Claude and Gemini.
+ *
+ * (Measured, and worth keeping straight: `siliconflow-cn` carries NO foreign model today;
+ * the Gemma and gpt-oss rows live on the INTERNATIONAL `siliconflow`, which is withheld
+ * as a provider. The filter still runs over it — a live `/models` probe or a future
+ * catalogue refresh can put one there, and this is the layer that catches it.)
+ */
+
+/**
+ * Vendor namespaces (the segment before `/`) that belong to foreign suppliers.
+ *
+ * Only namespaces that actually occur in the mainland catalogue are listed, plus the
+ * obvious neighbours; the test pins that set against the catalogue so a refreshed
+ * aggregate cannot quietly introduce an unlisted foreign vendor.
+ */
+export const FOREIGN_MODEL_VENDORS: ReadonlySet<string> = new Set([
+  'ai21labs', 'amazon', 'anthropic', 'arcee-ai', 'cohere', 'coherelabs', 'google',
+  'ibm', 'ibm-granite', 'liquid', 'liquidai', 'meta', 'meta-llama', 'microsoft',
+  'mistral', 'mistralai', 'nousresearch', 'nvidia', 'openai', 'perplexity',
+  'poolside', 'sakana', 'upstage', 'voyage', 'writer', 'x-ai', 'xai',
+])
+
+/**
+ * Vendor namespaces that are mainland suppliers. Kept explicit for the same reason as
+ * {@link MAINLAND_ROUTES}: no hostname- or spelling-derived rule survives contact with
+ * a real catalogue (`inclusionAI` vs `inclusionai`, `MiniMaxAI` vs `minimax`).
+ */
+export const MAINLAND_MODEL_VENDORS: ReadonlySet<string> = new Set([
+  '01-ai', 'baai', 'baidu', 'bytedance', 'bytedance-seed', 'deepseek', 'deepseek-ai',
+  'fish-audio', 'inclusionai', 'klingai', 'kwaipilot', 'meituan', 'minimax',
+  'minimaxai', 'moonshotai', 'padddlepaddle', 'paddlepaddle', 'qwen', 'stepfun',
+  'stepfun-ai', 'tencent', 'xiaomi', 'xiaomimimo', 'xingchen-agi', 'z-ai', 'zai',
+  'zai-org',
+])
+
+/**
+ * Leading tokens of a BARE id (one with no `/`) that name a foreign model family.
+ *
+ * Bare ids are the hard half: `claude-4.5-sonnet` and `qwen3-max` are both bare, and
+ * the only signal is the family prefix.
+ */
+const FOREIGN_BARE_PREFIXES: readonly string[] = [
+  'claude', 'command', 'gemini', 'gemma', 'gpt', 'grok', 'llama', 'mistral',
+  'nova-', 'o1', 'o3', 'o4', 'phi-',
+]
+
+/**
+ * Leading tokens of a BARE id that name a mainland model family.
+ *
+ * Listed for legibility rather than necessity — an id that is neither foreign-prefixed
+ * nor listed here is treated as foreign by {@link isForeignModelId}, so this table is
+ * what keeps each domestic family visible. Extend it when a domestic vendor ships a
+ * new name (`longcat-2` needs `longcat`).
+ */
+const MAINLAND_BARE_PREFIXES: readonly string[] = [
+  'doubao', 'deepseek', 'ernie', 'glm', 'happyhorse', 'hunyuan', 'hy', 'k3', 'kimi',
+  'kling', 'ling', 'mimo', 'minimax', 'qvq', 'qwen', 'qwq', 'ring', 'step-',
+  'tongyi', 'wan',
+]
+
+/** Whether `id` starts with one of `prefixes`, case-insensitively. */
+function startsWithAny(id: string, prefixes: readonly string[]): boolean {
+  const lower = id.toLowerCase()
+  return prefixes.some((prefix) => lower.startsWith(prefix))
+}
+
+/**
+ * Whether one model id belongs to a foreign supplier.
+ *
+ * Resolution order:
+ *   1. a `vendor/...` namespace, once a reseller wrapper (`Pro/`) is stripped —
+ *      SiliconFlow's premium rows are `Pro/deepseek-ai/...`, which is DOMESTIC;
+ *   2. otherwise the bare id's family prefix, against the two tables above.
+ *
+ * UNKNOWN COUNTS AS FOREIGN on purpose. The requirement is that a mainland list must
+ * not OFFER a foreign model, so the failure that matters is showing one; hiding a
+ * domestic model nobody classified is the lesser error, is visible the moment it
+ * happens, and is fixed by adding its vendor or prefix to the tables above. The tests
+ * pin every current id, so an unknown one cannot appear without this suite going red.
+ * @param id - the model id as the provider spells it.
+ * @returns `true` when the model must not be offered on a mainland machine.
+ */
+export function isForeignModelId(id: string): boolean {
+  const segments = id.split('/').filter((segment) => segment !== '')
+  // Strip reseller wrappers: they name the STORE, not the supplier.
+  while (segments.length > 1 && segments[0] !== undefined && ['pro'].includes(segments[0].toLowerCase())) {
+    segments.shift()
+  }
+  if (segments.length > 1 && segments[0] !== undefined) {
+    const vendor = segments[0].toLowerCase()
+    if (FOREIGN_MODEL_VENDORS.has(vendor)) return true
+    if (MAINLAND_MODEL_VENDORS.has(vendor)) return false
+  }
+  const bare = segments[segments.length - 1] ?? id
+  if (startsWithAny(bare, FOREIGN_BARE_PREFIXES)) return true
+  if (startsWithAny(bare, MAINLAND_BARE_PREFIXES)) return false
+  return true
+}
+
+/**
+ * Drop the models a mainland machine must not be offered.
+ *
+ * A no-op off the mainland: foreign users keep every model, which is the other half of
+ * the requirement ("国外的用户则可显示和使用所有的模型").
+ * @param models - the catalogue, in the provider's order.
+ * @param current - the machine's region; defaults to {@link region}.
+ * @returns the same array off the mainland, a filtered copy on it.
+ */
+export function mainlandModels<T extends { id: string }>(
+  models: readonly T[],
+  current: Region = region(),
+): readonly T[] {
+  if (current !== 'cn') return models
+  return models.filter((model) => !isForeignModelId(model.id))
 }

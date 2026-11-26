@@ -7,28 +7,26 @@ qialike 的主要变更，最新在前。本文件从 **0.6.0** 开始记录。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。由于内嵌的 DeepSeek Harness 仍是开发者预览，
 minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 
-## [0.16.2] - 2026-11-09
-
-### 修复
-
-- **国内供应商集合原先按 TLD 判定，把 Kimi 判反了** —— `api.kimi.com` 才是 Kimi Code 的**国内**端点（海外是 `api.kimi.ai`），那里 `.com` 指的就是中国；现在国内提供 `kimi-coding`，并新增 `kimi-coding-intl` 让境外机器拿到它真正需要的 `.ai` 端点。
-- **蚂蚁百灵与小米被同一个错误理由藏起来了** —— 这两家都没有国内外双端点：百灵只有一个端点，小米按量付费主机共用、按地区以 ¥/$ 计价，因此国内现在也能看到。
-- **网关插件完全绕过了属地约束** —— OpenRouter、Groq、Cerebras、Together、Vercel、Cloudflare 两行、Azure 与 OpenCode 都是在组合建成**之后**由插件注册的，国内机器照样列得出来；过滤现在每次读取都跑在合并后的目录上。
-- **手工配置的境外中转站也会被挡** —— `qialike.json` 里的 `opencode-zen` 仍然是国内用不了的境外端点，因此与模板同等处理；自建路由（`local-qwen35-*`）与内置 DeepSeek 路由不受影响。
-- **国内清单从「判断」变成「实测」** —— 新增 `scripts/release/verify-provider-region.py`：解析每个内置端点的 IP 并做归属地核验，与表不一致就失败；当前 19 条全部实测托管在境内，且没有一条境内端点被漏掉。
-- **5 个「端点由用户自填」的行在国内保持屏蔽** —— `azure`、`google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway` 需要用户自填 baseURL，托管位置无法测量，因此「未知」按「非国内」处理。代价写进了钉住它的测试：国内的 Azure 世纪互联部署用不了 `azure` 这一行。
-
 ## [0.16.1] - 2026-11-09
 
 ### 新增
 
-- **供应商列表跟随电脑属地** —— 简体中文系统只提供 14 个国内端点，其余地区显示全部 46 个，`/models` 不再被从本机根本连不上、也付不了款的网关塞满。
-- **`QIALIKE_REGION=cn|global` 可对单次运行覆盖该判定** —— 属地是从系统语言猜出来的，猜错时必须能在不改系统语言的前提下救回来。
+- **中文系统只提供国内模型供应商，以满足合规要求** —— 简体与繁体中文都算国内，因此 Claude、GPT、Gemini、Grok 以及全部境外中转站都不会出现在 `/models`；其它系统语言则保留全部 64 个供应商与全部模型。
+- **国内聚合商内部的境外模型也一并拦掉** —— 国内用户的 `qiniu-ai` 不再列出 `openai/gpt-5`、`claude-4.5-sonnet`、`gemini-2.5-pro`、`gpt-oss-*`、`x-ai/grok-*`（移除 30 条），否则转售型聚合商会把这些模型从供应商层过滤里漏过去。
+- **`QIALIKE_REGION=cn|global` 可对单次运行覆盖判定** —— 判定是从系统语言推测的，猜错时必须能在不改系统语言的前提下救回来。
+- **`scripts/release/verify-provider-region.py` 重新采集这些测量** —— 解析每个内置端点的 IP、逐个查归属地，与表不一致就失败。
 
 ### 变更
 
-- **“国内”按端点判定，不按公司** —— 国内提供 `alibaba-cn` 而不提供 `alibaba`（国际版 dashscope 主机），尽管两者同属阿里；月之暗面、智谱、MiniMax、阶跃、小米同样如此。
-- **用户自己配置的供应商永远不会被划走** —— 不是内置模板的路由（自建网关或插件提供的）没有属地归属，在两地都照常提供。
+- **「国内」按托管位置判定，不按公司、也不按 TLD** —— 实测：`api.kimi.com` 是 Kimi 的**国内**端点（海外是 `api.kimi.ai`），`api.xiaomimimo.com` 与 `token-plan-cn` 解析到同一批中国电信主机。19 条国内条目全部实测托管在境内，且没有一条境内端点被漏掉。
+- **国内提供 `alibaba-cn` 而不提供 `alibaba`**，尽管同属阿里 —— 与月之暗面、智谱、MiniMax、阶跃、小米同构：`.cn` / `-cn` 那些行才是国内端点。
+
+### 修复
+
+- **最初的判定按 TLD 分类，把 Kimi 判反了** —— `.com` 被当成境外，结果藏掉了国内用户唯一能用的 Kimi Code 端点，同时让境外用户**完全没有** Kimi Code 可用；现在由 `kimi-coding-intl`（`api.kimi.ai`）服务另一侧。
+- **网关插件完全绕过了过滤** —— OpenRouter、Groq、Cerebras、Together、Vercel、Cloudflare 两行、Azure 与 OpenCode 都是在组合建成**之后**由插件注册的，国内机器照样列得出来；过滤现在每次读取都跑在合并后的目录上。
+- **手工配置的境外中转站也会被挡** —— `qialike.json` 里的 `opencode-zen` 仍是境外端点，因此与模板同等处理；自建路由（`local-qwen35-*`）与内置 DeepSeek 路由不受影响。
+- **5 个无内置端点的行在国内保持屏蔽** —— `azure`、`google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway` 需要用户自填 baseURL，托管位置无法测量，「未知」按「非国内」处理；代价写进了钉住它的测试——国内的 Azure 世纪互联部署用不了 `azure` 这一行。
 
 ## [0.16.0] - 2026-11-09
 

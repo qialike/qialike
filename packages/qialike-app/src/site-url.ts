@@ -88,6 +88,52 @@ export function isSimplifiedChinese(locale: string | undefined): boolean {
   return SIMPLIFIED_REGIONS.includes(region)
 }
 
+/**
+ * Whether a locale means Chinese at all — Simplified OR Traditional.
+ *
+ * WHY THIS IS SEPARATE FROM {@link isSimplifiedChinese}. The two questions are not the
+ * same one, and they now have different answers on purpose:
+ *
+ *   * choosing a SITE (which deployment's URL the hero names) asks "which site serves
+ *     this reader better", and Traditional-Chinese readers are better served by the
+ *     international one — hence `isSimplifiedChinese`;
+ *   * choosing a REGION (which model providers may be offered, for compliance) asks
+ *     "does this machine's user sit in the mainland's regulatory scope", and a
+ *     Traditional-Chinese system is still a Chinese-language system (user call,
+ *     2026-11-26: "当检测到系统语言为中文，则判定为国内用户").
+ *
+ * Collapsing them would either put `.cn` on a Hong Kong hero or leave a Hong Kong user
+ * offered foreign gateways; keeping them apart is what lets each answer its own
+ * question. Do not "simplify" this back into one predicate.
+ * @param locale - a POSIX (`zh_TW.UTF-8`) or BCP 47 (`zh-Hant-HK`) locale.
+ * @returns `true` for any Chinese language tag.
+ */
+export function isChinese(locale: string | undefined): boolean {
+  return localeParts(locale)[0] === 'zh'
+}
+
+/**
+ * Whether this machine's system language is Chinese of any script.
+ *
+ * Same three-step resolution as {@link systemLanguageIsSimplifiedChinese} (POSIX
+ * locale, then `LANGUAGE`, then `Intl`), asking only whether the answer is Chinese.
+ * @param env - environment to read.
+ * @param intlLocale - the runtime's locale; defaults to {@link runtimeLocale}.
+ * @returns `true` when the interface language is Chinese.
+ */
+export function systemLanguageIsChinese(
+  env: NodeJS.ProcessEnv = process.env,
+  intlLocale: string | undefined = runtimeLocale(),
+): boolean {
+  const posix = effectiveLocale(env)
+  if (posix !== undefined) return isChinese(posix)
+  const list = env.LANGUAGE
+  if (list !== undefined && list.trim() !== '') {
+    return isChinese(list.split(':').find((entry) => entry.trim() !== ''))
+  }
+  return isChinese(intlLocale)
+}
+
 /** The locale the process actually runs under, per POSIX precedence.
  *
  * `LC_ALL` beats `LC_MESSAGES` beats `LANG`, and the first one that is SET decides —

@@ -27,6 +27,8 @@ import {
   MAINLAND_ROUTES,
   REGION_ENV,
   hiddenProviderRoutes,
+  isForeignModelId,
+  mainlandModels,
   providerOffered,
   region,
   resolveRegion,
@@ -66,9 +68,11 @@ describe('the region comes from the system language, with an explicit override f
     expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('cn')
   })
 
-  test('anything else means global', () => {
+  test('a non-Chinese language means global', () => {
     expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US')).toBe('global')
-    expect(resolveRegion({ LANG: 'zh_TW.UTF-8' }, 'en-US')).toBe('global')
+    // NOT `zh_TW` here: a Chinese-language system is mainland whatever its script
+    // (2026-11-26) — that case is pinned in the "whatever the script" suite below.
+    expect(resolveRegion({ LANG: 'ja_JP.UTF-8' }, 'en-US')).toBe('global')
   })
 
   test('the override wins over the language, in both directions', () => {
@@ -313,5 +317,83 @@ describe('rows with a user-supplied endpoint are withheld from the mainland', ()
     const withheld = new Set(hiddenProviderRoutes(SHIPPED, 'cn'))
     for (const route of NO_ENDPOINT) expect(withheld.has(route), route).toBe(true)
     expect(hiddenProviderRoutes(SHIPPED, 'global')).toEqual([])
+  })
+})
+
+describe('a Chinese system is mainland, whatever the script', () => {
+  // User call, 2026-11-26: "当检测到系统语言为中文，则判定为国内用户" — CHINESE, not
+  // "Simplified Chinese". The site-selection predicate next door still excludes
+  // Traditional (a Hong Kong reader is better served by the international site), but a
+  // compliance boundary follows the language, not the deployment's audience. The two
+  // are deliberately separate functions.
+
+  test('Simplified Chinese is mainland', () => {
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' })).toBe('cn')
+  })
+
+  test('Traditional Chinese is mainland too', () => {
+    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK']) {
+      expect(resolveRegion({ LANG: loc }), loc).toBe('cn')
+    }
+  })
+
+  test('a bare zh is mainland', () => {
+    expect(resolveRegion({ LANG: 'zh' })).toBe('cn')
+    expect(resolveRegion({ LANGUAGE: 'zh_TW:zh:en' })).toBe('cn')
+  })
+
+  test('non-Chinese languages are not', () => {
+    for (const loc of ['en_US.UTF-8', 'ja_JP.UTF-8', 'de_DE.UTF-8', 'ko_KR.UTF-8']) {
+      expect(resolveRegion({ LANG: loc }), loc).toBe('global')
+    }
+  })
+})
+
+describe('foreign MODELS are withheld inside domestic providers', () => {
+  // Provider-level scoping is not enough: `qiniu-ai` resells foreign models, so a
+  // mainland list built from providers alone would still offer Claude and Gemini.
+
+  test('the vendored namespaces and bare prefixes resolve as expected', () => {
+    const foreign = ['openai/gpt-5', 'anthropic/claude-x', 'google/gemini-3-pro', 'x-ai/grok-4',
+      'claude-4.5-sonnet', 'gemini-2.5-pro', 'gpt-oss-120b', 'gpt-5-mini', 'grok-4.1-fast',
+      'mistral-large-latest', 'meta-llama/llama-4', 'nvidia/nemotron-3-ultra-550b-a55b0-free']
+    for (const id of foreign) expect(isForeignModelId(id), id).toBe(true)
+  })
+
+  test('domestic models survive, including reseller-wrapped ones', () => {
+    const domestic = ['qwen3-max', 'deepseek-v4-pro', 'doubao-seed-2.0-pro', 'glm-5.2',
+      'kimi-k3', 'step-3.5-flash', 'mimo-v2.5', 'ernie-4.5', 'hunyuan-a13b',
+      'qwen/qwen3.7-max', 'deepseek-ai/DeepSeek-V4-Pro', 'zai-org/GLM-5.2',
+      'moonshotai/Kimi-K2.5', 'inclusionAI/Ling-flash-2.0',
+      // SiliconFlow's premium tier wraps a DOMESTIC model in a reseller prefix.
+      'Pro/deepseek-ai/DeepSeek-V3', 'Pro/moonshotai/Kimi-K2.5']
+    for (const id of domestic) expect(isForeignModelId(id), id).toBe(false)
+  })
+
+  test('an unclassified id counts as foreign, so a refresh cannot leak one', () => {
+    // The failure that matters for compliance is SHOWING a foreign model; hiding an
+    // unclassified domestic one is visible and fixed by extending the tables.
+    expect(isForeignModelId('some-new-vendor/model-x')).toBe(true)
+    expect(isForeignModelId('brandnew-1.0')).toBe(true)
+  })
+
+  test('the filter is a no-op off the mainland', () => {
+    const models = [{ id: 'gpt-5' }, { id: 'qwen3-max' }]
+    expect(mainlandModels(models, 'global')).toBe(models)
+    expect(mainlandModels(models, 'cn').map((m) => m.id)).toEqual(['qwen3-max'])
+  })
+
+  test('what the mainland actually loses from its own catalogue is pinned', () => {
+    // Measured 2026-11-26: 30 foreign ids inside `qiniu-ai`, 0 inside `siliconflow-cn`
+    // (its Gemma / gpt-oss rows live on the INTERNATIONAL `siliconflow`, withheld as a
+    // provider). Pinned so a catalogue refresh that adds foreign models to a domestic
+    // aggregator shows up here rather than in a user's model list.
+    const hidden = (route: string): number => {
+      const rows = [...TEMPLATES, ...readTemplates('china-gateway-templates.json')]
+      const row = rows.find((template) => template.route === route) as { models?: { id: string }[] } | undefined
+      return (row?.models ?? []).filter((model) => isForeignModelId(model.id)).length
+    }
+    expect(hidden('qiniu-ai')).toBe(30)
+    expect(hidden('siliconflow-cn')).toBe(0)
   })
 })

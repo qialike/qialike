@@ -17,7 +17,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import { onSectionChange, readSection, resolveBeeEnabled } from './config.ts'
-import { hiddenProviderRoutes } from './region.ts'
+import { hiddenProviderRoutes, mainlandModels } from './region.ts'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { logErrorFileOnly } from './log.ts'
@@ -2092,7 +2092,9 @@ class TuiLlmAdapter extends LlmAdapter {
     const template = this.templates().find((t) => t.route === provider)
     const effective = profile ?? template
     const catalog = effective?.models !== undefined && effective.models.length > 0 ? effective : template
-    const staticModels = providerModels(catalog).map((model) => ({
+    // Region-scoped at the MODEL level: a mainland machine must not be offered the
+    // foreign models a domestic aggregator resells (see `region.ts`).
+    const staticModels = mainlandModels(providerModels(catalog)).map((model) => ({
       provider,
       id: model.id,
       name: model.name ?? model.id,
@@ -2139,9 +2141,13 @@ class TuiLlmAdapter extends LlmAdapter {
         // stale profile may still carry include/exclude lists from an older
         // template — the template's modelsApi semantics win).
         const multiProtocol = template?.modelsApi !== undefined
+        // The live catalogue is the endpoint's own answer, so it can contain foreign
+        // models even on a domestic aggregator — scoped here as well, otherwise the
+        // probe would silently re-introduce what the static filter removed.
+        const live = mainlandModels(dynamic)
         const ids = multiProtocol
-          ? dynamic.map((model) => model.id)
-          : filterDynamicModels(dynamic.map((model) => model.id), {
+          ? live.map((model) => model.id)
+          : filterDynamicModels(live.map((model) => model.id), {
               include: effective.includeModelPrefixes,
               exclude: effective.excludeModelPrefixes,
             })
