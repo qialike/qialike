@@ -7,6 +7,15 @@ qialike 的主要变更，最新在前。本文件从 **0.6.0** 开始记录。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。由于内嵌的 DeepSeek Harness 仍是开发者预览，
 minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 
+## [0.16.2] - 2026-11-09
+
+### 修复
+
+- **国内供应商集合原先按 TLD 判定，把 Kimi 判反了** —— `api.kimi.com` 才是 Kimi Code 的**国内**端点（海外是 `api.kimi.ai`），那里 `.com` 指的就是中国；现在国内提供 `kimi-coding`，并新增 `kimi-coding-intl` 让境外机器拿到它真正需要的 `.ai` 端点。
+- **蚂蚁百灵与小米被同一个错误理由藏起来了** —— 这两家都没有国内外双端点：百灵只有一个端点，小米按量付费主机共用、按地区以 ¥/$ 计价，因此国内现在也能看到。
+- **网关插件完全绕过了属地约束** —— OpenRouter、Groq、Cerebras、Together、Vercel、Cloudflare 两行、Azure 与 OpenCode 都是在组合建成**之后**由插件注册的，国内机器照样列得出来；过滤现在每次读取都跑在合并后的目录上。
+- **手工配置的境外中转站也会被挡** —— `qialike.json` 里的 `opencode-zen` 仍然是国内用不了的境外端点，因此与模板同等处理；自建路由（`local-qwen35-*`）与内置 DeepSeek 路由不受影响。
+
 ## [0.16.1] - 2026-11-09
 
 ### 新增

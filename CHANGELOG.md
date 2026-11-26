@@ -5,6 +5,15 @@ Notable changes to qialike, newest first. This file starts at **0.6.0**.
 Versioning is [SemVer](https://semver.org/). While the embedded DeepSeek Harness is a developer
 preview, a minor bump may carry a breaking change — those are marked `!`.
 
+## [0.16.2] - 2026-11-09
+
+### Fixed
+
+- **The mainland provider set was classified by TLD, and got Kimi backwards** — `api.kimi.com` is Kimi Code's MAINLAND endpoint (overseas is `api.kimi.ai`), so `.com` meant China there; `kimi-coding` is now offered in China, and a new `kimi-coding-intl` row gives non-mainland machines the `.ai` endpoint they actually need.
+- **Ant Ling and Xiaomi were withheld from the mainland for the same wrong reason** — neither publishes a domestic/overseas pair: ant-ling has one endpoint, and Xiaomi's pay-as-you-go host is shared with ¥/$ pricing by region, so both are offered in China now.
+- **The gateway plugins escaped region scoping entirely** — OpenRouter, Groq, Cerebras, Together, Vercel, the Cloudflare gateways, Azure and OpenCode are registered by plugins *after* the composition is built, so a mainland machine still listed them; the filter now runs over the merged catalogue on every read.
+- **A hand-configured foreign relay is withheld too** — an `opencode-zen` entry in `qialike.json` is still a foreign endpoint that does not work from the mainland, so it is dropped like the template; a self-hosted route (`local-qwen35-*`) and the built-in DeepSeek route are never touched.
+
 ## [0.16.1] - 2026-11-09
 
 ### Added

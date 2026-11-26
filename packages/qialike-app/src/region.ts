@@ -26,11 +26,15 @@
  * WHAT COUNTS AS MAINLAND — ENDPOINT, NOT COMPANY. A user call, and the stricter of
  * the two readings: `alibaba` (dashscope-intl) and `alibaba-cn` (dashscope) are the
  * same company, but only the second one is served from inside the mainland, so only
- * the second one is offered there. The table below is explicit rather than derived
- * from hostnames because several hosts carry no marker at all (`*.aliyuncs.com`,
- * `api.stepfun.com`) and because a derived rule would silently re-classify a new row.
- * `providerRegion`'s test asserts the table covers every template, so adding a
- * provider forces this decision instead of defaulting it.
+ * the second one is offered there.
+ *
+ * THE TABLE IS EXPLICIT BECAUSE NO HOSTNAME RULE WORKS. Not merely because several
+ * hosts carry no marker (`*.aliyuncs.com`, `api.stepfun.com`), but because a `.com`
+ * heuristic gets the most important case BACKWARDS: Kimi Code's mainland endpoint is
+ * `api.kimi.com` and its overseas one is `api.kimi.ai`. A rule keyed on the TLD would
+ * have hidden the mainland endpoint from mainland users — the exact opposite of the
+ * feature. Each entry therefore names its host and what was verified about it, and the
+ * test pins the count so a re-classification cannot happen unnoticed.
  *
  * UNKNOWN ROUTES STAY VISIBLE. The table only ever HIDES rows that are known
  * templates. A user's own gateway (`qialike.json` → `llm.providers`, or a plugin's
@@ -66,8 +70,10 @@ export const MAINLAND_ROUTES: ReadonlySet<string> = new Set([
   'minimax-cn',                 // api.minimaxi.com
   'minimax-cn-coding-plan',     // api.minimaxi.com
   'moonshotai-cn',              // api.moonshot.cn
+  'qiniu-ai',                   // api.qnaigc.com (plugin: tui-china-gateways)
   'qwen-token-plan-cn',         // token-plan.cn-beijing.maas.aliyuncs.com
   'qialike-bee-cn',             // qialike.cn
+  'siliconflow-cn',             // api.siliconflow.cn (plugin: tui-china-gateways)
   'stepfun',                    // api.stepfun.com
   'stepfun-step-plan',          // api.stepfun.com
   'volcengine',                 // ark.cn-beijing.volces.com
@@ -75,6 +81,17 @@ export const MAINLAND_ROUTES: ReadonlySet<string> = new Set([
   'xiaomi-token-plan-cn',       // token-plan-cn.xiaomimimo.com
   'zai-coding-cn',              // open.bigmodel.cn
   'zai-paas-cn',                // open.bigmodel.cn
+
+  // NOT marked by a `.cn` host, which is exactly why each needs its own line and a
+  // source. Verified 2026-11-26 against the providers' own documentation.
+  'ant-ling',                   // api.ant-ling.com — ONE endpoint, no intl twin; Ant
+                                // Group, Alipay-bound, zh+en docs
+  'kimi-coding',                // api.kimi.com — the MAINLAND Kimi Code endpoint. The
+                                // split is kimi.com (China) vs kimi.ai (overseas), the
+                                // opposite of what the `.com` heuristic assumed
+  'xiaomi',                     // api.xiaomimimo.com — ONE pay-as-you-go host shared by
+                                // both regions (¥ domestic / $ overseas pricing); only
+                                // the Token Plan clusters are region-specific
 ])
 
 /**
@@ -158,4 +175,20 @@ export function hiddenProviderRoutes(
   return templates
     .map((template) => template.route)
     .filter((route) => !providerOffered(route, current))
+}
+
+/**
+ * The same question for ONE shipped route, without seeding the catalogue first.
+ *
+ * Used by the composition's dynamic path, where the template list grows as plugins
+ * mount (the foreign aggregation gateways, OpenCode, the China gateways, Azure). Those
+ * rows are shipped templates, not user configuration, so they are scoped like any
+ * other — a mainland machine must not be offered OpenRouter or Groq merely because
+ * they arrive through a plugin instead of the built-in JSON.
+ * @param route - the provider route key.
+ * @param current - the machine's region.
+ * @returns whether the row may be offered.
+ */
+export function isMainlandRoute(route: string): boolean {
+  return MAINLAND_ROUTES.has(route)
 }

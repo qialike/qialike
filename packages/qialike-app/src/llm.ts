@@ -2619,18 +2619,18 @@ export function apply(ctx: Context): void {
   // want the mainland row left behind.
   if (!resolveBeeEnabled()) for (const route of QIALIKE_BEE_ROUTES) hiddenRoutes.add(route)
   // REGION SCOPING (0.16.1). A mainland machine is offered the mainland endpoints
-  // only; everywhere else sees all 46 templates. The set is the same one the Bee
-  // switch above uses, because all three consumers — the adapter's routes, the
-  // configurable directory, and `/models` — read it: hiding here is what makes a
-  // foreign row absent from "Add provider" AND unusable via `--model`. Routes the
-  // region table does not know (a user's own gateway, a plugin's rows) are never
-  // touched, so a working custom endpoint cannot be scoped away by mistake.
-  for (const route of hiddenProviderRoutes(PROVIDER_TEMPLATES)) hiddenRoutes.add(route)
+  // only; everywhere else sees every template. Applied in `templateService.list()`
+  // rather than seeded here, because the template list GROWS: the foreign aggregation
+  // gateways, OpenCode, the China gateways and Azure all arrive through plugins after
+  // this point, and those are shipped templates that must be scoped like any other —
+  // a mainland machine must not be offered OpenRouter or Groq merely because they
+  // came from a plugin. A user's OWN rows (`llm.providers` → `profiles()`) are not
+  // templates and are never scoped away.
   let adapterReg: { replace(providers: readonly string[]): void } | undefined
   let directoryReg: { replace(entries: readonly LlmConfigurableProvider[]): void } | undefined
   const reRegister = (): void => {
     adapterReg?.replace(adapterRoutes())
-    directoryReg?.replace(directoryEntries(profiles(), templateService.list()))
+    directoryReg?.replace(directoryEntries(scopedProfiles(), templateService.list()))
   }
   const templateService = {
     add(templates: readonly TuiProviderTemplate[]): void {
@@ -2643,7 +2643,12 @@ export function apply(ctx: Context): void {
       reRegister()
     },
     list(): readonly TuiProviderTemplate[] {
-      return [...PROVIDER_TEMPLATES, ...extraTemplates].filter((t) => !hiddenRoutes.has(t.route))
+      const all = [...PROVIDER_TEMPLATES, ...extraTemplates]
+      // `hiddenProviderRoutes` seeds its catalogue from the list it is given, so
+      // passing the merged list is what makes plugin rows scopeable while a route
+      // nobody classified (a fresh user profile) stays visible.
+      const scoped = new Set(hiddenProviderRoutes(all))
+      return all.filter((t) => !hiddenRoutes.has(t.route) && !scoped.has(t.route))
     },
     /** Mark routes as unloaded (plugin disabled): they leave the adapter, the
      *  directory, and the /models list even when a settings profile exists. */
@@ -2654,13 +2659,37 @@ export function apply(ctx: Context): void {
     hiddenRoutes(): readonly string[] { return [...hiddenRoutes] },
   }
   ctx.provide('tuiLlmTemplates', templateService)
+  /**
+   * Configured profiles minus the ones the region withholds.
+   *
+   * A user who wrote `opencode-zen` into `qialike.json` explicitly configured a
+   * FOREIGN relay, and on a mainland machine that endpoint does not work — so it is
+   * dropped here as well, not merely hidden from the directory (user call,
+   * 2026-11-26). The filter is deliberately keyed on the SHIPPED template list:
+   * `local-qwen35-*`-style gateways and any other route qialike does not recognise
+   * survive untouched, because a self-hosted endpoint has no region and blocking one
+   * would break a working setup. `deepseek-official` (always present in the profile
+   * map) is not a template either, so it is never affected.
+   * @returns the profiles this machine may serve.
+   */
+  const scopedProfiles = (): Map<string, TuiProviderProfile> => {
+    const all = [...PROVIDER_TEMPLATES, ...extraTemplates]
+    const withheld = new Set(hiddenProviderRoutes(all))
+    if (withheld.size === 0) return profiles()
+    const out = new Map<string, TuiProviderProfile>()
+    for (const [route, profile] of profiles()) {
+      if (withheld.has(route)) continue
+      out.set(route, profile)
+    }
+    return out
+  }
   // Every provider the adapter can serve: the configured routes (built-in
   // deepseek-official + settings profiles) plus ALL template routes, so a
   // template route with an env/credential key alone is already serviceable —
   // its stream/listModels/resolveModel fall back to the template profile.
   // Hidden (unloaded) routes are excluded everywhere.
   const adapterRoutes = (): string[] => {
-    const routes = new Set<string>([...profiles().keys()])
+    const routes = new Set<string>([...scopedProfiles().keys()])
     for (const template of templateService.list()) routes.add(template.route)
     for (const route of hiddenRoutes) routes.delete(route)
     return [...routes]
@@ -2679,7 +2708,7 @@ export function apply(ctx: Context): void {
     },
   })
   adapterReg = llm.registerAdapter(adapterRoutes(), adapter)
-  directoryReg = llm.registerConfigurableProviders(directoryEntries(profiles(), templateService.list()))
+  directoryReg = llm.registerConfigurableProviders(directoryEntries(scopedProfiles(), templateService.list()))
   // Live reload: an edit to `qialike.json` (hand-written, or by /models
   // activating a dormant route) re-registers routes and the directory without a
   // restart. `ctx.effect` ties the subscription to this plugin's lifetime.

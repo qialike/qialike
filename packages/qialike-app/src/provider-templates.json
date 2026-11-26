@@ -579,6 +579,32 @@
     ]
   },
   {
+    "route": "kimi-coding-intl",
+    "name": "Kimi For Coding (International)",
+    "baseURL": "https://api.kimi.ai/coding/v1",
+    "apiKeyEnv": "KIMI_API_KEY",
+    "models": [
+      {
+        "id": "k3",
+        "name": "Kimi K3",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "k3-256k",
+        "name": "Kimi K3-256K",
+        "contextWindow": 262144,
+        "maxTokens": 131072
+      },
+      {
+        "id": "kimi-for-coding",
+        "name": "Kimi K2.7 Code",
+        "contextWindow": 262144,
+        "maxTokens": 32768
+      }
+    ]
+  },
+  {
     "route": "minimax",
     "name": "MiniMax (minimax.io)",
     "baseURL": "https://api.minimax.io/anthropic",
