@@ -32,6 +32,7 @@ import { build } from 'esbuild'
 import semver from 'semver'
 import { ACL_PACKAGE_DIR, patchDeleteConstraint } from './harness-patches/delete-constraint.mjs'
 import { patchCjsInterop } from './harness-patches/cjs-interop.mjs'
+import { patchNoSelfKill } from './harness-patches/no-self-kill.mjs'
 import { patchPolicyAndHygiene } from './harness-patches/policy-and-hygiene.mjs'
 import { patchWindowsAclGrant } from './harness-patches/windows-acl-grant.mjs'
 
@@ -855,6 +856,13 @@ function createResolveFarm() {
   // ESM resolution does not, and the compile fails on the missing export before any
   // target is written (see the module).
   patchCjsInterop({ root: join(ROOT, 'apps/tui-bin/x'), log: console.log })
+  // The shell tools must refuse a command that would kill the process running
+  // them: `Get-Process | Where-Object { $_.ProcessName -match 'qialike' } |
+  // Stop-Process -Force` is `TerminateProcess` on the host itself, which runs no
+  // exit hook — the TUI then disappears without a trace and without leaving the
+  // alternate screen (see the module). A farm edit like the carriers above, so it
+  // must also land before the bundle step.
+  patchNoSelfKill({ root: join(ROOT, 'apps/tui-bin/x'), log: console.log })
   // The `glob` / `grep` tools spawn the packaged ripgrep, which a single file
   // can neither resolve nor carry implicitly (see the functions).
   embedRipgrepBinaries()

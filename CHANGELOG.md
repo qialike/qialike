@@ -5,6 +5,17 @@ Notable changes to qialike, newest first. This file starts at **0.6.0**.
 Versioning is [SemVer](https://semver.org/). While the embedded DeepSeek Harness is a developer
 preview, a minor bump may carry a breaking change — those are marked `!`.
 
+## [0.16.2] - 2026-11-29
+
+### Added
+
+- **`QIALIKE_HOST_PID` and `QIALIKE_HOST_IMAGE` ride every model shell call** — the host's own PID and image name, so a script can check before it kills instead of finding out afterwards.
+- **The Windows code-signing guide and the SignPath Foundation application package are in the repository** — `docs/windows-code-signing.md` and `docs/signpath-foundation-application.md`.
+
+### Fixed
+
+- **The shell tools refuse a command that would kill the process running them** — `Get-Process | Where-Object { $_.ProcessName -match 'qialike' } | Stop-Process -Force` matched `qialike.exe` itself, and `-Force` is `TerminateProcess`, which runs no exit hook: the TUI vanished without leaving the alternate screen. The guard fires on the host's PID, its exact image name, or a quoted literal matching it, still allows `qialike-desktop`, and fails the build loudly when a harness revision moves the anchor instead of shipping unguarded.
+
 ## [0.16.1] - 2026-11-09
 
 ### Added

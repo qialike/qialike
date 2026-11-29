@@ -7,6 +7,17 @@ qialike 的主要变更，最新在前。本文件从 **0.6.0** 开始记录。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。由于内嵌的 DeepSeek Harness 仍是开发者预览，
 minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 
+## [0.16.2] - 2026-11-29
+
+### 新增
+
+- **`QIALIKE_HOST_PID` 与 `QIALIKE_HOST_IMAGE` 随每次模型 shell 调用下发** —— 宿主自己的 PID 与镜像名，脚本可以先查再杀，而不是杀完才发现。
+- **仓库内新增 Windows 代码签名方案与 SignPath Foundation 申请材料** —— `docs/windows-code-signing.md`、`docs/signpath-foundation-application.md`。
+
+### 修复
+
+- **shell 工具拒绝会杀掉自身宿主的命令** —— `Get-Process | Where-Object { $_.ProcessName -match 'qialike' } | Stop-Process -Force` 里的 `-match` 是无锚点正则，会匹配到 `qialike.exe` 自己，而 `-Force` 是 `TerminateProcess`、不跑任何退出钩子，于是 TUI 无声消失且不退出备用屏。守卫在宿主 PID、精确镜像名、以及能匹配它的引号字面量上触发，`qialike-desktop` 仍放行；harness 改动导致锚点移位时构建直接失败，而不是产出无守卫的二进制。
+
 ## [0.16.1] - 2026-11-09
 
 ### 新增
