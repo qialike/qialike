@@ -30,9 +30,9 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import type { InstallMethod } from './upgrade-policy.ts'
 
 /** The installed executable's name. */
@@ -113,6 +113,18 @@ export const MEASURE_TIMEOUT = '8'
  * must not hold the session hostage.
  */
 export const NPM_INSTALL_TIMEOUT_MS = 180_000
+
+/**
+ * How long `npm view <pkg> dist-tags.latest` may take before it is abandoned.
+ *
+ * A registry metadata read, not an unpack — but it runs before the version is
+ * announced, so a wedged npm must not delay the notice. Falling through to the
+ * release host on timeout is a supported outcome (see {@link latestNpmVersion}).
+ */
+export const NPM_VIEW_TIMEOUT_MS = 30_000
+
+/** What `npm view` may legitimately print as a version, and nothing else. */
+const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
 
 /** The mirror used when the primary release host does not answer. */
 export const MIRROR_RELEASES_URL = 'https://gitcode.com/qialike/qialike/releases'
@@ -260,6 +272,45 @@ export function latestVersion(
     if (tag !== undefined) return tag
   }
   return undefined
+}
+
+/**
+ * The newest version the npm registry serves for the CLI package, or undefined.
+ *
+ * WHO INSTALLS ANSWERS WHAT IS NEWEST. An npm copy is upgraded by `npm install -g
+ * <pkg>@<exact version>`, so the release host must not be the one announcing: the
+ * two are published minutes apart and npm is always the later of the pair
+ * (measured: GitHub published 0.16.2 at 18:48:53Z, the registry at 18:57:48Z).
+ * Announcing the tag during that window turns the automatic patch install into
+ * `ETARGET: No matching version found for @qialike/cli@0.16.2`, which the user
+ * reads as "automatic update failed" while `npm view` plainly says the version
+ * does not exist yet.
+ *
+ * The same lag bites in the other direction right after a publish: npm's local
+ * packument cache can still describe the previous release, so the caller's retry
+ * needs `--prefer-online` (the repair path passes it).
+ *
+ * Undefined — not an error — when npm is missing, offline, or prints anything that
+ * is not a version. Every caller then falls back to the release host, which is no
+ * worse than the behaviour before this probe existed.
+ * @param options - runner, environment, package name and timeout overrides (tests).
+ * @returns the `latest` dist-tag, or undefined when npm could not say.
+ */
+export function latestNpmVersion(
+  options: { run?: Runner; env?: NodeJS.ProcessEnv; packageName?: string; timeoutMs?: number } = {},
+): string | undefined {
+  const run = options.run ?? runShell
+  const result = run('npm', ['view', options.packageName ?? NPM_PACKAGE, 'dist-tags.latest'], {
+    env: options.env,
+    // A registry round trip, not a 130 MB unpack: long enough for a slow link,
+    // short enough that a background check does not hang on a wedged npm.
+    timeoutMs: options.timeoutMs ?? NPM_VIEW_TIMEOUT_MS,
+  })
+  if (result.status !== 0) return undefined
+  const version = result.stdout.trim()
+  // npm prints nothing (and sometimes a warning) on a package it cannot resolve;
+  // a bare truthiness test would let that through as a tag.
+  return SEMVER.test(version) ? version : undefined
 }
 
 /** The result of one child process, as much as this module needs. */
@@ -686,12 +737,98 @@ export interface UpgradeResult {
   version?: string
   error?: string
   /**
+   * True when the payload was installed but becomes live on the NEXT launch rather
+   * than in this call — a Windows npm copy, where the running `.exe` cannot be
+   * replaced (see {@link stageViaNpm}). The caller's wording already says "restart
+   * to use it" for a successful install, so this only needs to reach the JSON report.
+   */
+  staged?: boolean
+  /**
    * Case 4 of the source policy: nobody answered, so NOTHING was attempted and the
    * installed copy is untouched. Callers branch on this instead of on `error` text —
    * an automatic check keeps the installed version and says nothing, while an explicit
    * `qialike upgrade` tells the user why there is nothing to install.
    */
   unreachable?: boolean
+}
+
+/**
+ * The platform package that carries this machine's payload, e.g.
+ * `@qialike/cli-win32-x64`.
+ *
+ * The npm launcher spawns the binary out of this package, so "is the payload
+ * present" and "is this package installed" are the same question — and it is the
+ * one npm's own exit code fails to answer (see {@link npmPayloadPresent}).
+ * @param platform - target platform (tests).
+ * @param arch - target architecture (tests).
+ * @returns the scoped package name.
+ */
+export function payloadPackage(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
+  return `${NPM_PACKAGE}-${platform}-${arch}`
+}
+
+/**
+ * Whether the payload the npm launcher will spawn is actually on disk.
+ *
+ * npm CAN EXIT 0 WITH THE PAYLOAD MISSING. On Windows the `.exe` being replaced is
+ * the one running the command, and a mapped image cannot be unlinked: the swap's
+ * cleanup fails with `EPERM`, npm prints `npm warn cleanup` and still reports
+ * success. What is left is `@qialike/cli` at the new version with no
+ * `@qialike/cli-win32-x64` beside it, and the NEXT launch dies with "the
+ * @qialike/cli-win32-x64 package is missing" — a message that blames the user's
+ * flags for what the platform did.
+ *
+ * So the installer's verdict is checked against the filesystem instead of trusted.
+ * `npm root -g` is asked rather than the prefix assumed, because the layout differs
+ * (`lib/node_modules` on POSIX, `node_modules` on Windows) and a guessed path would
+ * report a false miss — which is worse than not checking at all.
+ *
+ * THREE ANSWERS, NOT TWO. `undefined` means npm could not say where its global root
+ * is, so this cannot tell a missing payload from an unreadable prefix. Callers keep
+ * npm's own verdict in that case: turning "unverifiable" into "failed" would break
+ * working installs (an unusual prefix, a shimmed npm) to catch a case the probe was
+ * never able to see.
+ * @param run - process runner.
+ * @param options - env, package name, platform/arch and filesystem probe (tests).
+ * @returns whether the payload file exists, or undefined when it cannot be checked.
+ */
+export function npmPayloadPresent(
+  run: Runner,
+  options: {
+    env?: NodeJS.ProcessEnv
+    packageName?: string
+    platform?: NodeJS.Platform
+    arch?: string
+    exists?: (path: string) => boolean
+  } = {},
+): boolean | undefined {
+  const root = run('npm', ['root', '-g'], { env: options.env })
+  if (root.status !== 0) return undefined
+  const prefix = root.stdout.trim()
+  if (prefix === '') return undefined
+  const platform = options.platform ?? process.platform
+  const arch = options.arch ?? process.arch
+  const exists = options.exists ?? existsSync
+  return exists(payloadBinary(prefix, platform, arch))
+}
+
+/**
+ * The payload's absolute path inside a global prefix.
+ *
+ * ONE SPELLING, so the presence probe and the staging path cannot disagree about
+ * where the binary lives. A scoped package name is two directories
+ * (`@qialike/cli-win32-x64`), which `join` splits on its own.
+ * @param prefix - a `npm root -g` answer.
+ * @param platform - target platform.
+ * @param arch - target architecture.
+ * @returns the path of the executable the launcher spawns.
+ */
+export function payloadBinary(
+  prefix: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  return join(prefix, payloadPackage(platform, arch), binaryName(platform))
 }
 
 /**
@@ -712,9 +849,17 @@ export interface UpgradeResult {
  * to succeed. Nothing is verified with `--version` here, because the running copy is
  * the old one by definition until the session restarts — that check belongs to the
  * next launch, not to this call.
+ *
+ * WHAT IS VERIFIED is the landing, not the version: npm's exit code is necessary and
+ * not sufficient, because a blocked swap still exits 0 (see {@link npmPayloadPresent}).
+ * When the payload did not arrive, one explicit install of the platform package is
+ * attempted — `--prefer-online` because npm's packument cache can still describe the
+ * previous release right after a publish, which is the same lag that produces
+ * `ETARGET` — and if that does not land either, the result is a failure that names
+ * the missing package rather than a cheerful "updated".
  * @param target - the exact version to install, without a `v` prefix.
- * @param options - runner, environment and timeout overrides (tests).
- * @returns whether npm accepted the install, with its stderr when it did not.
+ * @param options - runner, environment, timeout and filesystem-probe overrides (tests).
+ * @returns whether the payload is on disk afterwards, with npm's own words when not.
  */
 export function upgradeViaNpm(
   target: string,
@@ -723,6 +868,9 @@ export function upgradeViaNpm(
     env?: NodeJS.ProcessEnv
     packageName?: string
     timeoutMs?: number
+    platform?: NodeJS.Platform
+    arch?: string
+    exists?: (path: string) => boolean
   } = {},
 ): UpgradeResult {
   const run = options.run ?? runShell
@@ -742,7 +890,154 @@ export function upgradeViaNpm(
       error: `npm could not install ${spec}${detail === '' ? '' : `: ${detail}`}`,
     }
   }
-  return { ok: true, version: target }
+
+  const probe = { env: options.env, packageName: options.packageName, platform: options.platform, arch: options.arch, exists: options.exists }
+  const landed = npmPayloadPresent(run, probe)
+  // `undefined` = the prefix could not be read, so nothing was learned. Keep npm's
+  // verdict rather than inventing a failure the probe cannot substantiate.
+  if (landed !== false) return { ok: true, version: target }
+
+  // The payload is missing after a "successful" install. One explicit install of the
+  // platform package is the cheapest thing that can fix it, and `--prefer-online` is
+  // required rather than optional: the cached packument for a version published
+  // minutes ago still resolves to the previous release (measured during the incident).
+  const payload = payloadPackage(options.platform ?? process.platform, options.arch ?? process.arch)
+  const repair = run('npm', ['install', '-g', `${payload}@${target}`, '--prefer-online'], {
+    env: options.env,
+    timeoutMs: options.timeoutMs ?? NPM_INSTALL_TIMEOUT_MS,
+  })
+  if (repair.status === 0 && npmPayloadPresent(run, probe) !== false) return { ok: true, version: target }
+
+  const detail = (repair.stderr || repair.stdout).trim().split('\n').slice(-3).join(' ')
+  return {
+    ok: false,
+    error: `npm installed ${spec} but the ${payload} payload is missing and could not be repaired`
+      + `${detail === '' ? '' : `: ${detail}`}`
+      + ' — close every qialike window and run the same command again',
+  }
+}
+
+/**
+ * Where a staged npm install waits for the next launch.
+ *
+ * Beside the installer's own directory (`~/.dsh`), not inside npm's prefix: this is
+ * qialike's bookkeeping, and it must survive whatever npm does to its own tree.
+ * @param home - the home to place it under (tests).
+ * @returns the staging prefix, suitable for `npm install -g --prefix`.
+ */
+export function stageDir(home: string = homedir()): string {
+  return join(home, '.dsh', 'npm-stage')
+}
+
+/**
+ * The marker that tells the npm launcher a staged payload is waiting.
+ *
+ * Format, shared with `packages/npm/qialike-cli/bin/qialike.js` (which is plain JS
+ * and cannot import this module):
+ * `{ "version": "0.16.3", "from": "<staged qialike.exe>", "to": "<live qialike.exe>" }`.
+ * @param home - the home to place it under (tests).
+ * @returns the marker's path.
+ */
+export function pendingPath(home: string = homedir()): string {
+  return join(home, '.dsh', 'npm-pending.json')
+}
+
+/** A payload that is installed but not yet in place; see {@link stageViaNpm}. */
+export interface PendingInstall {
+  version: string
+  /** The staged binary the launcher copies FROM. */
+  from: string
+  /** The live binary the launcher copies TO. */
+  to: string
+}
+
+/**
+ * Install `target` into a staging prefix, to be applied by the next launch.
+ *
+ * WHY NOT IN PLACE. `npm install -g` replaces the payload by unlinking it, and on
+ * Windows the payload is the `.exe` running the command: a mapped image cannot be
+ * unlinked, so the swap's cleanup fails with `EPERM` and npm still exits 0. What is
+ * left behind is the parent package at the new version with no platform package
+ * beside it, and the next launch dies reporting a corrupt install. Nothing in npm's
+ * flags avoids this — the file has to not be running, and while `qialike upgrade`
+ * runs, it is.
+ *
+ * So the install goes somewhere the running image does not own, and the swap happens
+ * on the next start from `bin/qialike.js` — a Node process, with the old `.exe` not
+ * yet spawned. That is the shape Chrome and VS Code use for the same reason, and it
+ * needs neither elevation nor a background daemon.
+ *
+ * The prefix is asked of npm (`root -g --prefix`) rather than assumed, because the
+ * layout is `lib/node_modules` on POSIX and `node_modules` on Windows.
+ * @param target - the exact version to install, without a `v` prefix.
+ * @param options - runner, env, home, platform/arch and filesystem overrides (tests).
+ * @returns the staged result, or a failure naming what npm said.
+ */
+export function stageViaNpm(
+  target: string,
+  options: {
+    run?: Runner
+    env?: NodeJS.ProcessEnv
+    home?: string
+    packageName?: string
+    timeoutMs?: number
+    platform?: NodeJS.Platform
+    arch?: string
+    writeFile?: (path: string, text: string) => void
+    exists?: (path: string) => boolean
+  } = {},
+): UpgradeResult {
+  const run = options.run ?? runShell
+  const packageName = options.packageName ?? NPM_PACKAGE
+  const home = options.home ?? homedir()
+  const platform = options.platform ?? process.platform
+  const arch = options.arch ?? process.arch
+  const stage = stageDir(home)
+  const spec = `${packageName}@${target}`
+
+  const install = run('npm', ['install', '-g', '--prefix', stage, spec], {
+    env: options.env,
+    timeoutMs: options.timeoutMs ?? NPM_INSTALL_TIMEOUT_MS,
+  })
+  if (install.status !== 0) {
+    const detail = (install.stderr || install.stdout).trim().split('\n').slice(-3).join(' ')
+    return { ok: false, error: `npm could not install ${spec}${detail === '' ? '' : `: ${detail}`}` }
+  }
+
+  const stagedRoot = run('npm', ['root', '-g', '--prefix', stage], { env: options.env })
+  const liveRoot = run('npm', ['root', '-g'], { env: options.env })
+  const stagedPrefix = stagedRoot.status === 0 ? stagedRoot.stdout.trim() : ''
+  const livePrefix = liveRoot.status === 0 ? liveRoot.stdout.trim() : ''
+  if (stagedPrefix === '' || livePrefix === '') {
+    return {
+      ok: false,
+      error: `npm installed ${spec} into ${stage} but could not report both roots, so it cannot be applied`,
+    }
+  }
+
+  const from = payloadBinary(stagedPrefix, platform, arch)
+  const to = payloadBinary(livePrefix, platform, arch)
+  const exists = options.exists ?? existsSync
+  if (!exists(from)) {
+    return { ok: false, error: `npm installed ${spec} into ${stage} but ${from} is missing` }
+  }
+
+  // `~/.dsh` need not exist: an npm-only machine never ran the shell installer, and
+  // this is the first thing that writes there. Creating it here also keeps the marker
+  // write from throwing on a fresh home — a throw would abort the upgrade in the
+  // middle of the startup check.
+  const markerPath = pendingPath(home)
+  const write = options.writeFile ?? ((path: string, text: string) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+  })
+  try {
+    write(markerPath, `${JSON.stringify({ version: target, from, to }, null, 2)}\n`)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return { ok: false, error: `npm installed ${spec} into ${stage} but the marker ${markerPath} could not be written: ${reason}` }
+  }
+  return { ok: true, version: target, staged: true }
 }
 
 /**
@@ -780,6 +1075,8 @@ export function upgrade(
     execPath?: string
     /** Override the measurement decision (tests, and the env hatch it mirrors). */
     measure?: boolean
+    /** Filesystem probe for the npm landing (tests). */
+    exists?: (path: string) => boolean
   } = {},
 ): UpgradeResult {
   const run = options.run ?? runShell
@@ -790,11 +1087,22 @@ export function upgrade(
   const lock = options.lock ?? join(dir, '.upgrade.lock')
 
   // The npm channel is its own updater and needs no bash, so it is the one layout
-  // that updates in place on Windows. Everything else there stays detect-only: the
-  // installer cannot run and a running `.exe` cannot be replaced.
+  // that updates on Windows. WHERE it lands differs by platform: POSIX can unlink a
+  // running binary and npm's in-place swap works, while Windows cannot unlink the
+  // running `.exe` and npm exits 0 anyway after failing to (see `stageViaNpm`), so
+  // there the install is staged and the next launch applies it.
   const method = installMethod(options.execPath ?? process.execPath, options.home ?? homedir(), options.env ?? process.env)
   if (method === 'npm') {
-    return upgradeViaNpm(target, { run: options.run, env: options.env })
+    if (platform === 'win32') {
+      return stageViaNpm(target, {
+        run: options.run,
+        env: options.env,
+        home: options.home,
+        platform,
+        exists: options.exists,
+      })
+    }
+    return upgradeViaNpm(target, { run: options.run, env: options.env, exists: options.exists })
   }
   if (platform === 'win32') {
     return { ok: false, error: 'qialike does not replace a running .exe on Windows — update it by hand' }

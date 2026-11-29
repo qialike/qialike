@@ -420,23 +420,51 @@ describe('a newer release is announced in the shape this copy can act on', () =>
   const NPM_COPY = { [INSTALLED_VIA_ENV]: 'npm' } as NodeJS.ProcessEnv
 
   /** A runner that records the command instead of spawning it. */
-  function stubRunner(status = 0, stderr = '') {
+  function stubRunner(
+    status = 0,
+    stderr = '',
+    overrides: Record<string, { status: number; stdout?: string; stderr?: string }> = {},
+  ) {
     const calls: { cmd: string; args: readonly string[] }[] = []
     const run: Runner = (cmd, args) => {
       calls.push({ cmd, args })
+      const answer = overrides[`${cmd} ${args.join(' ')}`]
+      if (answer !== undefined) return { status: answer.status, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' }
       return { status, stdout: '', stderr }
     }
     return { calls, run }
   }
 
-  test('an explicit upgrade on an npm install runs npm, not a zip', () => {
+  /** A throwaway home, so a staging marker never lands in the real `~/.dsh`. */
+  function tempHome(): string {
+    return mkdtempSync(join(tmpdir(), 'qialike-upgrade-home-'))
+  }
+
+  /**
+   * The two `npm root` answers a staged install needs: the staging prefix and the
+   * live one. Both are synthetic — no npm tree is built.
+   */
+  function stagedRoots(home: string) {
+    const stage = join(home, '.dsh', 'npm-stage')
+    return {
+      [`npm root -g --prefix ${stage}`]: { status: 0, stdout: `${join(stage, 'lib', 'node_modules')}\n` },
+      'npm root -g': { status: 0, stdout: `${join(home, 'live', 'node_modules')}\n` },
+    }
+  }
+
+
+  test('an explicit upgrade on a Windows npm install stages, and says to restart', () => {
+    // Windows cannot unlink the `.exe` running this command, and npm exits 0 anyway
+    // after failing to (the half-update in the field report). So the install goes to
+    // a staging prefix and the launcher applies it on the next start.
+    const home = tempHome()
     const npm = io('0.6.1')
-    const { calls, run } = stubRunner()
-    expect(runUpgrade(['0.6.2'], { ...npm.sink, platform: 'win32', env: NPM_COPY, run })).toBe(0)
-    expect(calls).toHaveLength(1)
+    const { calls, run } = stubRunner(0, '', stagedRoots(home))
+    expect(runUpgrade(['0.6.2'], { ...npm.sink, platform: 'win32', env: NPM_COPY, run, home, exists: () => true })).toBe(0)
     expect(calls[0]?.cmd).toBe('npm')
-    // The exact version the policy decided on, not a tag npm would re-resolve.
-    expect(calls[0]?.args).toEqual(['install', '-g', '@qialike/cli@0.6.2'])
+    // The exact version the policy decided on, not a tag npm would re-resolve — and
+    // into the staging prefix, never over the live payload.
+    expect(calls[0]?.args).toEqual(['install', '-g', '--prefix', join(home, '.dsh', 'npm-stage'), '@qialike/cli@0.6.2'])
     // And the user is told the one thing that matters afterwards.
     expect(npm.out.join('\n')).toContain('restart to use it')
     expect(npm.err.join('\n')).not.toContain('replace the file by hand')
@@ -459,8 +487,12 @@ describe('a newer release is announced in the shape this copy can act on', () =>
     const npm = io('0.6.1')
     const { calls, run } = stubRunner()
     const exe = join('C:', 'Users', 'u', 'AppData', 'Roaming', 'npm', 'node_modules', '@qialike', 'cli-win32-x64', 'qialike.exe')
-    expect(runUpgrade(['0.6.2'], { ...npm.sink, platform: 'win32', env: {}, execPath: exe, run })).toBe(0)
-    expect(calls[0]?.args).toEqual(['install', '-g', '@qialike/cli@0.6.2'])
+    const home = tempHome()
+    const staged = stubRunner(0, '', stagedRoots(home))
+    expect(runUpgrade(['0.6.2'], { ...npm.sink, platform: 'win32', env: {}, execPath: exe, run: staged.run, home, exists: () => true })).toBe(0)
+    // Recognised as an npm copy without the launcher's variable, so it takes the npm
+    // route — which on Windows means the staged prefix, never the live payload.
+    expect(staged.calls[0]?.args).toEqual(['install', '-g', '--prefix', join(home, '.dsh', 'npm-stage'), '@qialike/cli@0.6.2'])
   })
 
   test('an npm that refuses is reported, never swallowed', () => {

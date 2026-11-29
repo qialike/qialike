@@ -115,9 +115,10 @@ describe('what the user is shown', () => {
     // patch on a layout the updater owns produces: it installs itself, so the hint
     // reports progress rather than asking for anything.
     const hint = updateHintText({ installed: '0.11.3', version: '0.11.4', urls: [], phase: 'installing' })
-    expect(hint).toBe('newer qialike v0.11.4 - updating')
+    expect(hint).toBe('newer qialike v0.11.4 (you have 0.11.3) - updating')
     // A status line is one row in a bordered bar: the two 85-character URLs cannot be
-    // in it, or the fact itself would be the part that gets truncated away.
+    // in it, or the fact itself would be the part that gets truncated away. The added
+    // "(you have …)" costs 20 characters and still leaves room on an 80-column bar.
     expect(hint.length).toBeLessThan(90)
     expect(hint).not.toContain('http')
   })
@@ -138,17 +139,17 @@ describe('what the user is shown', () => {
     // Same `manual` flag, different capability: `downloadOnly` is what separates the
     // two. This is the case the flag exists for.
     const npm = { installed: '0.11.3', version: '0.12.0', urls: [], phase: 'manual' as const, manual: true }
-    expect(updateHintText(npm)).toBe("newer qialike v0.12.0 - run 'qialike upgrade'")
+    expect(updateHintText(npm)).toBe("newer qialike v0.12.0 (you have 0.11.3) - run 'qialike upgrade'")
     expect(updateHintText({ ...npm, downloadOnly: false })).toBe(updateHintText(npm))
   })
 
   test('a release this copy cannot install names the command instead', () => {
     // A minor/major bump, or a copy nobody's package manager owns.
     expect(updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], phase: 'manual', manual: true }))
-      .toBe("newer qialike v0.12.0 - run 'qialike upgrade'")
+      .toBe("newer qialike v0.12.0 (you have 0.11.3) - run 'qialike upgrade'")
     // `manual` alone is enough; `phase` is the same fact spelled for the other callers.
     expect(updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], manual: true }))
-      .toBe("newer qialike v0.12.0 - run 'qialike upgrade'")
+      .toBe("newer qialike v0.12.0 (you have 0.11.3) - run 'qialike upgrade'")
   })
 
   test('a finished update stays on the line until the user restarts', () => {
@@ -159,11 +160,18 @@ describe('what the user is shown', () => {
     }
   })
 
-  test('the wording never mentions a version the user is not being offered', () => {
-    // The installed version is deliberately absent: the line is about what to do next,
-    // and the installed one only shortens the room available for it.
+  test('BOTH versions are named, and no third one leaks in', () => {
+    // This reverses an earlier rule on purpose. The line is a snapshot taken once at
+    // startup and it keeps being shown after the release it announced has moved on, so
+    // a session started while 0.16.1 was newest rendered `newer qialike v0.16.1` beside
+    // a `qialike --version` of 0.16.1 — two identical numbers, no way to tell which was
+    // which, and the user reasonably reporting the notice as wrong. Naming the installed
+    // version makes the sentence self-evident, and `updateNoticeLines` already did it.
     const hint = updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], manual: true })
-    expect(hint).not.toContain('0.11.3')
+    expect(hint).toContain('0.11.3')
+    expect(hint).toContain('0.12.0')
+    // Nothing else: a line that named some third version would be the same bug again.
+    expect(hint.match(/\d+\.\d+\.\d+/g)).toEqual(['0.12.0', '0.11.3'])
   })
 
   test('the transcript lines carry ONE url per line, after the sentence', () => {

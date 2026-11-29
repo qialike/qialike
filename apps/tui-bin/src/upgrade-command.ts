@@ -42,12 +42,14 @@ import {
   platformKind,
   readEnvPolicy,
   readUpdateSettings,
+  type InstallMethod,
 } from '@qialike/qialike-app/src/upgrade-policy.ts'
 import {
   assetFor,
   detectTarget,
   downloadUrls,
   installMethod,
+  latestNpmVersion,
   latestVersion,
   NPM_UPGRADE_COMMAND,
   releaseSources,
@@ -91,6 +93,16 @@ export interface UpgradeIo {
   platform?: NodeJS.Platform
   /** The running executable, for the package-manager probe; defaults to this one. */
   execPath?: string
+  /**
+   * The home the staging marker and directory are placed under; defaults to this
+   * machine's. Injected so a test never writes into the real `~/.dsh`.
+   */
+  home?: string
+  /**
+   * Filesystem probe for the npm landing; injected so a test can describe an npm
+   * tree without building one. Defaults to the real filesystem.
+   */
+  exists?: (path: string) => boolean
   /**
    * The process runner the installer/npm route uses. Injected so tests never spawn a
    * real `npm install -g` — which would rewrite this machine's global prefix.
@@ -139,6 +151,36 @@ function relationOf(installed: string, version: string): 'up-to-date' | 'older' 
   if (comparison === 0) return 'up-to-date'
   if (comparison < 0) return 'older'
   return getReleaseType(installed, version)
+}
+
+/**
+ * The newest version to report for THIS copy, from whoever will install it.
+ *
+ * npm owns an npm copy, so npm answers. Announcing a release tag the registry
+ * cannot serve yet is exactly what turns the automatic patch install into an
+ * `ETARGET` the user reads as "automatic update failed" — the two hosts publish
+ * minutes apart, npm always second. Every other layout keeps asking the release
+ * host (primary first, mirror as fallback), because that is what it downloads from.
+ *
+ * The fallback is deliberate rather than a nicety: npm may be absent, offline or
+ * slow, and then the release host's tag is still better than no notice at all.
+ * It cannot make the old bug worse — that bug was npm copies never asking npm.
+ *
+ * `run` reaches the npm probe and NOT the release probe. The asymmetry is
+ * deliberate: tests must stub npm (the real one would rewrite this machine's global
+ * prefix) while the release probe is a read-only GET they point at a local fixture,
+ * so it goes through the real runner exactly as it always has.
+ * @param env - environment to read (registry overrides, source policy).
+ * @param method - how this copy was installed.
+ * @param run - process runner for the npm probe (tests).
+ * @returns the version to compare against, or undefined when nobody answered.
+ */
+function newestRelease(env: NodeJS.ProcessEnv, method: InstallMethod, run?: Runner): string | undefined {
+  if (method === 'npm') {
+    const fromNpm = latestNpmVersion({ env, run })
+    if (fromNpm !== undefined) return fromNpm
+  }
+  return latestVersion({ sources: releaseSources(env) })
 }
 
 /** Parse the argument list into what the command acts on. */
@@ -221,10 +263,11 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
     // The version is resolved BEFORE the install-method gate, and for a Windows
     // reason: the copies that most need this notice are the hand-placed ones the
     // installer never managed, and gating first made the check skip them without
-    // ever asking the release host. Asking is harmless — `latestVersion` is a
-    // HEAD-like read that downloads nothing — and it is the only way a Windows
-    // user learns a newer release exists.
-    const latest = latestVersion({ sources: releaseSources(env) })
+    // ever asking the release host. Asking is harmless — both probes are read-only
+    // and download nothing — and it is the only way a Windows user learns a newer
+    // release exists. `newestRelease` asks npm for an npm copy, because npm is what
+    // has to be able to serve the version this line is about to announce.
+    const latest = newestRelease(env, method, io.run)
     // No network, a rate-limited host or an unpublished platform all mean "we do
     // not know of a newer version" — say nothing rather than interrupting. The report
     // still says WHICH it was, so the source policy's fourth case (nobody answered, the
@@ -264,7 +307,7 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
       return 0
     }
 
-    const result = upgrade(decision.version, { env, platform, run: io.run, execPath: io.execPath })
+    const result = upgrade(decision.version, { env, platform, run: io.run, execPath: io.execPath, home: io.home, exists: io.exists })
     if (result.ok) {
       io.out(`updated to qialike ${result.version ?? decision.version} — restart to use it`)
       report('install', { version: decision.version, ok: true })
@@ -288,7 +331,9 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
   // installed: "what is the newest release?" is a fair question from a checkout
   // build too. The self-replacement gate below does not apply to it.
   if (flags.check) {
-    const target = flags.version ?? latestVersion({ sources: releaseSources(env) })
+    // Same rule as the automatic check: an npm copy is answered by npm, so `newest`
+    // here can never name a version `qialike upgrade` would then fail to fetch.
+    const target = flags.version ?? newestRelease(env, method, io.run)
     // One JSON line, for a caller that RENDERS the answer (the TUI's /upgrade
     // dialog). It is printed even when the probe failed — `newest: null` plus the
     // releases pages — because "I could not check" and "you are up to date" are
@@ -351,7 +396,7 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
   if (platformKind(platform) === 'windows' && method !== 'npm') {
     io.err('qialike: Windows has no automatic update — a running .exe cannot be replaced.')
     io.err('         Download the release and replace the file by hand:')
-    const target = flags.version ?? latestVersion({ sources: releaseSources(env) })
+    const target = flags.version ?? newestRelease(env, method, io.run)
     for (const url of downloadUrls(target, { sources: releaseSources(env) })) io.err(`           ${url}`)
     return 1
   }
@@ -362,7 +407,7 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
     return 1
   }
 
-  const target = flags.version ?? latestVersion({ sources: releaseSources(env) })
+  const target = flags.version ?? newestRelease(env, method, io.run)
   if (target === undefined) {
     io.err('qialike: no release source is reachable — keeping the installed version')
     io.err('         name a version to install it anyway:')
@@ -376,7 +421,7 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
   }
 
   io.out(`upgrading qialike ${io.installed} -> ${target}`)
-  const result = upgrade(target, { env, platform, run: io.run, execPath: io.execPath })
+  const result = upgrade(target, { env, platform, run: io.run, execPath: io.execPath, home: io.home, exists: io.exists })
   if (!result.ok) {
     if (result.unreachable) {
       // The user asked by name, so this is not silent — but it is still not a failure

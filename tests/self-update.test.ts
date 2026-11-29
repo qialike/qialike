@@ -31,7 +31,14 @@ import {
   INSTALLED_VIA_ENV,
   installedVersion,
   installMethod,
+  latestNpmVersion,
   latestVersion,
+  NPM_VIEW_TIMEOUT_MS,
+  npmPayloadPresent,
+  stageViaNpm,
+  stageDir,
+  pendingPath,
+  payloadPackage,
   lockPath,
   MEASURE_BYTES,
   MEASURE_TIMEOUT,
@@ -82,29 +89,46 @@ function fakeRunner(answers: Record<string, { status: number; stdout?: string; s
 }
 
 describe('updating through npm', () => {
-  /** A runner that records the command and answers with the given result. */
-  function recorder(status = 0, stderr = '', stdout = '') {
+  /**
+   * A runner that records the command and answers with the given result.
+   *
+   * `overrides` answers specific invocations, keyed `<cmd> <args…>`: `npm root -g`
+   * has to succeed for the payload probe to have an opinion, and the install is the
+   * command these tests are actually about.
+   */
+  function recorder(
+    status = 0,
+    stderr = '',
+    stdout = '',
+    overrides: Record<string, { status: number; stdout?: string; stderr?: string }> = {},
+  ) {
     const calls: { cmd: string; args: readonly string[]; timeoutMs?: number }[] = []
     const run: Runner = (cmd, args, options) => {
       calls.push({ cmd, args, timeoutMs: options?.timeoutMs })
+      const answer = overrides[`${cmd} ${args.join(' ')}`]
+      if (answer !== undefined) return { status: answer.status, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' }
       return { status, stdout, stderr }
     }
     return { calls, run }
   }
 
+  /** The prefix `npm root -g` reports, and a filesystem that has the payload there. */
+  const NPM_PREFIX = '/usr/local/lib/node_modules'
+  const present = () => ({ 'npm root -g': { status: 0, stdout: `${NPM_PREFIX}\n` } })
+
   test('the package is pinned to the version the policy chose', () => {
     // `@latest` would let npm resolve a second time and install something newer
     // than the release the user was just told about.
-    const { calls, run } = recorder()
-    expect(upgradeViaNpm('0.6.2', { run })).toEqual({ ok: true, version: '0.6.2' })
+    const { calls, run } = recorder(0, '', '', present())
+    expect(upgradeViaNpm('0.6.2', { run, exists: () => true })).toEqual({ ok: true, version: '0.6.2' })
     expect(calls[0]?.cmd).toBe('npm')
     expect(calls[0]?.args).toEqual(['install', '-g', '@qialike/cli@0.6.2'])
   })
 
   test('it gets the long timeout, not the probe one', () => {
     // ~130 MB unpacks legitimately; a probe's few seconds would abort it.
-    const { calls, run } = recorder()
-    upgradeViaNpm('0.6.2', { run })
+    const { calls, run } = recorder(0, '', '', present())
+    upgradeViaNpm('0.6.2', { run, exists: () => true })
     expect(calls[0]?.timeoutMs).toBe(NPM_INSTALL_TIMEOUT_MS)
     expect(NPM_INSTALL_TIMEOUT_MS).toBeGreaterThan(60_000)
   })
@@ -127,6 +151,209 @@ describe('updating through npm', () => {
     const result = upgradeViaNpm('0.6.2', { run })
     expect(result.ok).toBe(false)
     expect(result.error).toBe('npm could not install @qialike/cli@0.6.2')
+  })
+
+  test('a "successful" install whose payload never landed is repaired once', () => {
+    // This is the incident: Windows cannot unlink the running .exe, npm's cleanup
+    // fails with EPERM and npm still exits 0. Trusting that exit code left the tree
+    // half-updated and the NEXT launch died with "package is missing".
+    const { calls, run } = recorder(0, '', '', present())
+    const result = upgradeViaNpm('0.16.2', { run, exists: () => false })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('@qialike/cli-linux-x64')
+    expect(result.error).toContain('could not be repaired')
+    // Exactly one repair attempt, and it is the platform package, offline-fresh.
+    const repairs = calls.filter((call) => call.args[0] === 'install' && call.args[2]?.startsWith('@qialike/cli-'))
+    expect(repairs).toHaveLength(1)
+    expect(repairs[0]?.args).toEqual(['install', '-g', `@qialike/cli-${process.platform}-${process.arch}@0.16.2`, '--prefer-online'])
+  })
+
+  test('the repair succeeding is a success', () => {
+    // The payload can be missing for a non-locking reason too (a mirror that dropped
+    // it, an install interrupted mid-unpack); the explicit install fixes those.
+    let seen = 0
+    const { run } = recorder(0, '', '', present())
+    const result = upgradeViaNpm('0.16.2', { run, exists: () => ++seen > 1 })
+    expect(result).toEqual({ ok: true, version: '0.16.2' })
+  })
+})
+
+describe('staging an npm install for the next launch', () => {
+  const STAGE = '/home/u/.dsh/npm-stage'
+  const STAGED_ROOT = `${STAGE}/lib/node_modules`
+  const LIVE_ROOT = '/usr/local/lib/node_modules'
+
+  function stager(overrides: Record<string, { status: number; stdout?: string; stderr?: string }> = {}) {
+    const calls: { cmd: string; args: readonly string[] }[] = []
+    const run: Runner = (cmd, args) => {
+      calls.push({ cmd, args })
+      const answer = overrides[`${cmd} ${args.join(' ')}`]
+      if (answer !== undefined) return { status: answer.status, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' }
+      return { status: 0, stdout: '', stderr: '' }
+    }
+    return { calls, run }
+  }
+
+  const roots = () => ({
+    [`npm root -g --prefix ${STAGE}`]: { status: 0, stdout: `${STAGED_ROOT}\n` },
+    'npm root -g': { status: 0, stdout: `${LIVE_ROOT}\n` },
+  })
+
+  test('it installs into the staging prefix, never over the live one', () => {
+    // The whole point: `npm install -g` would unlink the `.exe` this call is running
+    // from, which Windows refuses, and npm exits 0 anyway.
+    const { calls, run } = stager(roots())
+    const result = stageViaNpm('0.16.3', {
+      run,
+      home: '/home/u',
+      platform: 'win32',
+      arch: 'x64',
+      exists: () => true,
+      writeFile: () => {},
+    })
+    expect(result).toEqual({ ok: true, version: '0.16.3', staged: true })
+    expect(calls[0]?.args).toEqual(['install', '-g', '--prefix', STAGE, '@qialike/cli@0.16.3'])
+    // No second install into the live prefix — that is the bug this avoids.
+    expect(calls.filter((call) => call.args[0] === 'install')).toHaveLength(1)
+  })
+
+  test('the marker records both paths, so the launcher needs no layout knowledge', () => {
+    const { run } = stager(roots())
+    const written: { path: string; text: string }[] = []
+    stageViaNpm('0.16.3', {
+      run,
+      home: '/home/u',
+      platform: 'win32',
+      arch: 'x64',
+      exists: () => true,
+      writeFile: (path, text) => written.push({ path, text }),
+    })
+    expect(written).toHaveLength(1)
+    expect(written[0]?.path).toBe(join('/home/u', '.dsh', 'npm-pending.json'))
+    expect(JSON.parse(written[0]?.text ?? '{}')).toEqual({
+      version: '0.16.3',
+      from: join(STAGED_ROOT, '@qialike', 'cli-win32-x64', 'qialike.exe'),
+      to: join(LIVE_ROOT, '@qialike', 'cli-win32-x64', 'qialike.exe'),
+    })
+  })
+
+  test('an install npm refused is reported with its own words', () => {
+    const { run } = stager({ [`npm install -g --prefix ${STAGE} @qialike/cli@0.16.3`]: { status: 1, stderr: 'npm error code EPERM' } })
+    const result = stageViaNpm('0.16.3', { run, home: '/home/u', platform: 'win32', arch: 'x64' })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('@qialike/cli@0.16.3')
+    expect(result.error).toContain('EPERM')
+  })
+
+  test('a staged tree without the payload is a failure, not a marker', () => {
+    // Writing the marker here would make the launcher copy a file that is not there
+    // and then silently keep the old version — a failure that looks like success.
+    const { run } = stager(roots())
+    const written: string[] = []
+    const result = stageViaNpm('0.16.3', {
+      run,
+      home: '/home/u',
+      platform: 'win32',
+      arch: 'x64',
+      exists: () => false,
+      writeFile: (path) => written.push(path),
+    })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('is missing')
+    expect(written).toEqual([])
+  })
+
+  test('roots npm will not report are a failure with an explanation', () => {
+    const { run } = stager({ 'npm root -g': { status: 1 } })
+    const result = stageViaNpm('0.16.3', { run, home: '/home/u', platform: 'win32', arch: 'x64', exists: () => true })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('could not report both roots')
+  })
+})
+
+describe('what npm says is newest', () => {
+  test('the dist-tag is read, and nothing else is asked', () => {
+    // The whole point: an npm copy must be told what npm can actually serve.
+    const { run, calls } = fakeRunner({ 'npm view @qialike/cli dist-tags.latest': { status: 0, stdout: '0.16.2\n' } })
+    expect(latestNpmVersion({ run })).toBe('0.16.2')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.args).toEqual(['view', '@qialike/cli', 'dist-tags.latest'])
+  })
+
+  test('the package name can be overridden, for a renamed channel', () => {
+    const { run, calls } = fakeRunner({ 'npm view @qialike/other dist-tags.latest': { status: 0, stdout: '1.2.3' } })
+    expect(latestNpmVersion({ run, packageName: '@qialike/other' })).toBe('1.2.3')
+    expect(calls[0]?.args[1]).toBe('@qialike/other')
+  })
+
+  test('npm missing, failing or talking nonsense means "no answer"', () => {
+    // Undefined is the contract: every caller then falls back to the release host,
+    // which is exactly the behaviour before this probe existed.
+    expect(latestNpmVersion({ run: fakeRunner({ 'npm view @qialike/cli dist-tags.latest': { status: 1 } }).run }))
+      .toBeUndefined()
+    expect(latestNpmVersion({ run: fakeRunner({ 'npm view @qialike/cli dist-tags.latest': { status: 0, stdout: '' } }).run }))
+      .toBeUndefined()
+    // npm can print a warning on stdout and still exit 0; only a bare version counts.
+    expect(latestNpmVersion({ run: fakeRunner({ 'npm view @qialike/cli dist-tags.latest': { status: 0, stdout: 'npm warn deprecated x\n' } }).run }))
+      .toBeUndefined()
+    expect(latestNpmVersion({ run: fakeRunner({ 'npm view @qialike/cli dist-tags.latest': { status: 0, stdout: 'latest' } }).run }))
+      .toBeUndefined()
+  })
+
+  test('pre-release and build-metadata versions survive the shape check', () => {
+    for (const version of ['0.16.3-beta.1', '1.0.0+build.5']) {
+      const { run } = fakeRunner({ 'npm view @qialike/cli dist-tags.latest': { status: 0, stdout: `${version}\n` } })
+      expect(latestNpmVersion({ run })).toBe(version)
+    }
+  })
+
+  test('it is given a registry-sized budget, not the install one', () => {
+    const calls: { args: readonly string[]; timeoutMs?: number }[] = []
+    const run: Runner = (cmd, args, options) => {
+      calls.push({ args, timeoutMs: options?.timeoutMs })
+      return { status: 0, stdout: '0.16.2', stderr: '' }
+    }
+    latestNpmVersion({ run })
+    expect(calls[0]?.timeoutMs).toBe(NPM_VIEW_TIMEOUT_MS)
+    // A metadata read must not wait as long as a 130 MB unpack, and must still be
+    // bounded — this runs before the version is announced.
+    expect(NPM_VIEW_TIMEOUT_MS).toBeLessThan(NPM_INSTALL_TIMEOUT_MS)
+  })
+})
+
+describe('where the npm payload is looked for', () => {
+  test('the prefix comes from npm, not from a guessed layout', () => {
+    // POSIX puts globals under lib/node_modules and Windows under node_modules;
+    // guessing either one would report a false miss, which is worse than not checking.
+    const seen: string[] = []
+    const run: Runner = (cmd, args) => {
+      expect(cmd).toBe('npm')
+      expect(args).toEqual(['root', '-g'])
+      return { status: 0, stdout: '/usr/local/lib/node_modules\n', stderr: '' }
+    }
+    const present = npmPayloadPresent(run, {
+      platform: 'win32',
+      arch: 'x64',
+      exists: (path) => {
+        seen.push(path)
+        return true
+      },
+    })
+    expect(present).toBe(true)
+    expect(seen).toEqual([join('/usr/local/lib/node_modules', '@qialike', 'cli-win32-x64', 'qialike.exe')])
+  })
+
+  test('a prefix npm cannot report is "unknown", not a miss', () => {
+    // Distinguishing these matters: "missing" triggers a repair attempt and a failed
+    // result, while "unknown" keeps npm's own verdict. Conflating them would break
+    // working installs on any prefix npm will not describe.
+    expect(npmPayloadPresent(fakeRunner({ 'npm root -g': { status: 1 } }).run, { exists: () => true })).toBeUndefined()
+    expect(npmPayloadPresent(fakeRunner({ 'npm root -g': { status: 0, stdout: '' } }).run, { exists: () => true })).toBeUndefined()
+  })
+
+  test('the payload package name follows platform and arch', () => {
+    expect(payloadPackage('win32', 'arm64')).toBe('@qialike/cli-win32-arm64')
+    expect(payloadPackage('win32', 'x64')).toBe('@qialike/cli-win32-x64')
   })
 })
 

@@ -163,13 +163,19 @@ export function isNewerAvailable(report: UpdateReport): boolean {
  */
 export function updateHintText(offer: UpdateOffer): string {
   if (offer.phase === 'installed') return 'Updated, please restart qialike'
-  if (offer.phase === 'installing') return `newer qialike v${offer.version} - updating`
+  if (offer.phase === 'installing') return `newer qialike v${offer.version} (you have ${offer.installed}) - updating`
   // A copy that can only be replaced by hand keeps its original wording, which points
   // at `/upgrade` for the download LINKS. `run 'qialike upgrade'` would be wrong here:
   // that command runs the shell installer, and on Windows there is no bash to run it.
   if (offer.downloadOnly === true) return `Update available: ${offer.version} - /upgrade for links`
-  if (offer.manual) return `newer qialike v${offer.version} - run 'qialike upgrade'`
-  return `newer qialike v${offer.version} - updating`
+  // BOTH numbers. This line is a snapshot taken once at startup, and it keeps being
+  // shown after the release it announced has moved on. With only the offered version
+  // on it, a session started while 0.16.1 was newest says `newer qialike v0.16.1`
+  // while `qialike --version` also says 0.16.1 — the line looks like it contradicts
+  // itself and the user cannot tell which number is which. Naming the installed one
+  // makes the pair self-evident instead of inviting doubt about the notice.
+  if (offer.manual) return `newer qialike v${offer.version} (you have ${offer.installed}) - run 'qialike upgrade'`
+  return `newer qialike v${offer.version} (you have ${offer.installed}) - updating`
 }
 
 /**

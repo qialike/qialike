@@ -801,10 +801,19 @@ describe.skipIf(TARGET === undefined || ASSET === undefined)('the release host c
     const work = tempDir('qialike-fixture-npm-')
     publishRelease(ASSET!, stubArchive(work, KIND, INNER, TAG))
 
+    const home = tempDir('qialike-fixture-npm-home-')
+    const stage = join(home, '.dsh', 'npm-stage')
+    // The two `npm root` answers a staged install needs. Synthetic: no npm tree is
+    // built, and the live prefix is under the temp home so nothing real is touched.
+    const roots: Record<string, string> = {
+      [`npm root -g --prefix ${stage}`]: join(stage, 'lib', 'node_modules'),
+      'npm root -g': join(home, 'live', 'node_modules'),
+    }
     const calls: { cmd: string; args: readonly string[] }[] = []
     const run: Runner = (cmd, args) => {
       calls.push({ cmd, args })
-      return { status: 0, stdout: '', stderr: '' }
+      const answer = roots[`${cmd} ${args.join(' ')}`]
+      return { status: 0, stdout: answer === undefined ? '' : `${answer}\n`, stderr: '' }
     }
     const out: string[] = []
     const err: string[] = []
@@ -815,12 +824,23 @@ describe.skipIf(TARGET === undefined || ASSET === undefined)('the release host c
       platform: 'win32',
       env: { QIALIKE_INSTALL_BASE_URL: fixtureBase, QIALIKE_INSTALLED_VIA: 'npm' } as NodeJS.ProcessEnv,
       run,
+      home,
+      exists: () => true,
     })
 
     expect(code, err.join('\n')).toBe(0)
+    // npm is asked first — it owns this copy, and a tag it cannot serve yet is what
+    // produced the ETARGET this release fixes. It answers nothing here, so the
+    // fixture's release host is the fallback.
+    expect(calls[0]).toEqual({ cmd: 'npm', args: ['view', '@qialike/cli', 'dist-tags.latest'] })
     // The exact version the fixture published — not `@latest`, which npm would
-    // re-resolve into something the user was never told about.
-    expect(calls).toEqual([{ cmd: 'npm', args: ['install', '-g', `@qialike/cli@${TAG}`] }])
+    // re-resolve into something the user was never told about — and into the STAGING
+    // prefix, because Windows refuses to unlink the `.exe` running this command.
+    expect(calls).toContainEqual({ cmd: 'npm', args: ['install', '-g', '--prefix', stage, `@qialike/cli@${TAG}`] })
+    // Both roots are read back, so the marker can name where the payload waits and
+    // where it must land.
+    expect(calls).toContainEqual({ cmd: 'npm', args: ['root', '-g', '--prefix', stage] })
+    expect(calls).toContainEqual({ cmd: 'npm', args: ['root', '-g'] })
     const report = JSON.parse(out[out.length - 1] as string)
     expect(report).toMatchObject({ decision: 'install', newest: TAG, canSelfInstall: true, ok: true })
     expect(out.join('\n')).toContain(`updated to qialike ${TAG} — restart to use it`)

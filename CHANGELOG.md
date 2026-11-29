@@ -5,16 +5,35 @@ Notable changes to qialike, newest first. This file starts at **0.6.0**.
 Versioning is [SemVer](https://semver.org/). While the embedded DeepSeek Harness is a developer
 preview, a minor bump may carry a breaking change — those are marked `!`.
 
+**One line per change.** Every entry states one change in a single line — the bolded claim, then
+at most one clause of why or what it costs. Detail belongs elsewhere: the reasoning, measurements
+and reproduction steps go in the release log (`~/deepseek/docs/cli/qialike-cli-update.md`), which
+this file is a summary of, not a substitute for.
+
+## [0.16.3] - 2026-11-30
+
+### Added
+
+- **An npm copy asks npm what is newest, not the release host** — so the announced version is always one the registry can already install.
+
+### Changed
+
+- **The update hint names both versions** — `newer qialike v0.16.3 (you have 0.16.2)`.
+
+### Fixed
+
+- **An npm install that exits 0 without its platform package is detected, and repaired once**.
+- **A Windows npm copy stages its update instead of replacing a running `.exe`**.
+
 ## [0.16.2] - 2026-11-29
 
 ### Added
 
 - **`QIALIKE_HOST_PID` and `QIALIKE_HOST_IMAGE` ride every model shell call** — the host's own PID and image name, so a script can check before it kills instead of finding out afterwards.
-- **The Windows code-signing guide and the SignPath Foundation application package are in the repository** — `docs/windows-code-signing.md` and `docs/signpath-foundation-application.md`.
 
 ### Fixed
 
-- **The shell tools refuse a command that would kill the process running them** — `Get-Process | Where-Object { $_.ProcessName -match 'qialike' } | Stop-Process -Force` matched `qialike.exe` itself, and `-Force` is `TerminateProcess`, which runs no exit hook: the TUI vanished without leaving the alternate screen. The guard fires on the host's PID, its exact image name, or a quoted literal matching it, still allows `qialike-desktop`, and fails the build loudly when a harness revision moves the anchor instead of shipping unguarded.
+- **The shell tools refuse a command that would kill the process running them** — an unanchored `-match 'qialike'` also matched the host itself, and `Stop-Process -Force` runs no exit hook.
 
 ## [0.16.1] - 2026-11-09
 

@@ -7,16 +7,34 @@ qialike 的主要变更，最新在前。本文件从 **0.6.0** 开始记录。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。由于内嵌的 DeepSeek Harness 仍是开发者预览，
 minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 
+**每条修改，用一行总结。** 每条只讲一件事、只占一行 —— 加粗的那句话是什么改动，后面至多跟一个
+从句说明为什么、或代价是什么。细节不写在这里：推理、实测数据与复现步骤记在发布日志
+（`~/deepseek/docs/cli/qialike-cli-update.md`），本文件是它的摘要，不是替代品。
+
+## [0.16.3] - 2026-11-30
+
+### 新增
+
+- **npm 副本改问 npm 要「最新版」，不再问发布站** —— 宣布的版本一定是注册表已经能装上的那个。
+
+### 变更
+
+- **更新提示同时给出两个版本号** —— `newer qialike v0.16.3 (you have 0.16.2)`。
+
+### 修复
+
+- **npm 退出 0 但平台包未落地的安装，会被查出并补装一次**。
+- **Windows 上的 npm 副本改为暂存更新，不再替换正在运行的 `.exe`**。
+
 ## [0.16.2] - 2026-11-29
 
 ### 新增
 
 - **`QIALIKE_HOST_PID` 与 `QIALIKE_HOST_IMAGE` 随每次模型 shell 调用下发** —— 宿主自己的 PID 与镜像名，脚本可以先查再杀，而不是杀完才发现。
-- **仓库内新增 Windows 代码签名方案与 SignPath Foundation 申请材料** —— `docs/windows-code-signing.md`、`docs/signpath-foundation-application.md`。
 
 ### 修复
 
-- **shell 工具拒绝会杀掉自身宿主的命令** —— `Get-Process | Where-Object { $_.ProcessName -match 'qialike' } | Stop-Process -Force` 里的 `-match` 是无锚点正则，会匹配到 `qialike.exe` 自己，而 `-Force` 是 `TerminateProcess`、不跑任何退出钩子，于是 TUI 无声消失且不退出备用屏。守卫在宿主 PID、精确镜像名、以及能匹配它的引号字面量上触发，`qialike-desktop` 仍放行；harness 改动导致锚点移位时构建直接失败，而不是产出无守卫的二进制。
+- **shell 工具拒绝会杀掉自身宿主的命令** —— 无锚点的 `-match 'qialike'` 会匹配到宿主自己，而 `Stop-Process -Force` 不跑任何退出钩子。
 
 ## [0.16.1] - 2026-11-09
 

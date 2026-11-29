@@ -34,7 +34,8 @@
 'use strict'
 
 const { spawnSync } = require('node:child_process')
-const { existsSync, readFileSync } = require('node:fs')
+const { copyFileSync, existsSync, readFileSync, rmSync } = require('node:fs')
+const { homedir } = require('node:os')
 const { dirname, join } = require('node:path')
 
 /** The installer this npm channel stands in for, quoted in every message. */
@@ -138,7 +139,65 @@ try {
   )
 }
 
+/**
+ * Apply a payload that `qialike upgrade` staged for this launch.
+ *
+ * WHY THIS RUNS HERE. A Windows install cannot replace the `.exe` it is running
+ * from: the swap's unlink fails with `EPERM`, npm reports success anyway, and the
+ * tree is left with the parent package updated and no payload beside it — the next
+ * launch then reports a missing package. So `qialike upgrade` installs into
+ * `~/.dsh/npm-stage` instead and writes a marker; this wrapper, which is a Node
+ * process running BEFORE the old binary is spawned, is the first moment the target
+ * file is free to be overwritten.
+ *
+ * The marker is `{ version, from, to }` (written by `stageViaNpm` in
+ * `packages/qialike-app/src/self-update.ts`, which is TypeScript and cannot be
+ * required from here — the format is the contract). `to` is advisory only: the copy
+ * goes to the payload path resolved for THIS launch, so a prefix that moved between
+ * the install and the restart still ends up in the right place.
+ *
+ * Every failure is survivable and quiet: the old binary is still installed and still
+ * works, so a failed copy keeps the marker for the next launch rather than blocking
+ * this one.
+ * @param {string} target - the payload path this launch will spawn.
+ * @returns {void}
+ */
+function applyPendingPayload(target) {
+  const marker = join(homedir(), '.dsh', 'npm-pending.json')
+  if (!existsSync(marker)) return
+
+  let pending
+  try {
+    pending = JSON.parse(readFileSync(marker, 'utf8'))
+  } catch {
+    // A truncated marker cannot be acted on, and leaving it would make every launch
+    // retry a parse that will never succeed.
+    rmSync(marker, { force: true })
+    return
+  }
+
+  const from = typeof pending?.from === 'string' ? pending.from : ''
+  if (from === '' || !existsSync(from)) {
+    // The staged tree is gone (temp cleaner, manual rm). Drop the marker so it does
+    // not shadow future updates.
+    rmSync(marker, { force: true })
+    return
+  }
+
+  try {
+    copyFileSync(from, target)
+    rmSync(marker, { force: true })
+    const version = typeof pending?.version === 'string' ? ` ${pending.version}` : ''
+    // stderr, not stdout: the binary's own output owns stdout.
+    process.stderr.write(`qialike: applied the staged update${version}\n`)
+  } catch {
+    // Still locked (another qialike is running) or read-only: keep the marker and
+    // carry on with the version already installed.
+  }
+}
+
 const exe = join(dirname(manifestPath), binaryName)
+applyPendingPayload(exe)
 if (!existsSync(exe)) {
   fail(
     `qialike: ${name} is installed but carries no ${binaryName}.\n`
