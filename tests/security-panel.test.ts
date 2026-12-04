@@ -215,6 +215,64 @@ describe('the protection keys act on different directories', () => {
   })
 })
 
+describe('Windows drives are reachable', () => {
+  // THE BUG THIS PINS (reported from a copy running out of E:\work): the browser
+  // walked `dirname()` up a single tree, so it stopped at `C:\` and never offered
+  // `E:\` — every drive but the starting one was unreachable. Windows has one
+  // root PER DRIVE with no common ancestor, so the drives must be ENUMERATED.
+  //
+  // Exercised through the real `win32` path dialect rather than skipped on Linux:
+  // the branch that cannot run is the branch that breaks again.
+  const drives = () => ['C:\\', 'D:\\', 'E:\\']
+
+  test('a drive root lists the OTHER drives where `../` would be', async () => {
+    const { browseDirectory } = await import(MODULE)
+    const listing = browseDirectory('C:\\', { platform: 'win32', drives })
+    const labels = listing.rows.map((row: { label: string }) => row.label)
+    expect(labels.slice(0, 2)).toEqual(['D:\\', 'E:\\'])
+    // No `../`: there is no parent of a drive root, and pretending otherwise
+    // would send the user somewhere that does not exist.
+    expect(labels).not.toContain('../')
+    // The drive being browsed is not listed as a way to reach itself.
+    expect(labels).not.toContain('C:\\')
+  })
+
+  test('the drive rows navigate, so they are not marked as protectable rows', async () => {
+    const { browseDirectory, protectTarget } = await import(MODULE)
+    const listing = browseDirectory('C:\\', { platform: 'win32', drives })
+    const driveRow = listing.rows.find((row: { label: string }) => row.label === 'E:\\')
+    expect(driveRow?.path).toBe('E:\\')
+    // `space` on a drive row names the drive, which the guard then refuses on its
+    // merits (a whole volume is not a target) — it must not silently do nothing.
+    expect(protectTarget('highlight', driveRow, 'C:\\')).toBe('E:\\')
+  })
+
+  test('below a drive root the browser goes back to plain `../`', async () => {
+    const { browseDirectory } = await import(MODULE)
+    const listing = browseDirectory('C:\\work', { platform: 'win32', drives })
+    expect(listing.rows[0]?.label).toBe('../')
+    expect(listing.rows[0]?.path).toBe('C:\\')
+    // Drives appear ONLY at a root: offering them mid-tree would be noise, and the
+    // user asked to walk up, not sideways.
+    expect(listing.rows.map((row: { label: string }) => row.label)).not.toContain('E:\\')
+  })
+
+  test('POSIX roots keep their old behaviour (no drive rows, no parent row)', async () => {
+    const { browseDirectory } = await import(MODULE)
+    const listing = browseDirectory('/', { platform: 'linux', drives })
+    expect(listing.rows.some((row: { parent: boolean }) => row.parent)).toBe(false)
+  })
+
+  test('isRootPath answers per dialect', async () => {
+    const { isRootPath } = await import(MODULE)
+    expect(isRootPath('C:\\', 'win32')).toBe(true)
+    expect(isRootPath('E:\\', 'win32')).toBe(true)
+    expect(isRootPath('C:\\work', 'win32')).toBe(false)
+    expect(isRootPath('/', 'linux')).toBe(true)
+    expect(isRootPath('/home/u', 'linux')).toBe(false)
+  })
+})
+
 describe('removal takes two presses', () => {
   // THE FLAW THIS REPLACES. `d` used to require the keyboard focus to be on the
   // protected list first (`[`), which was reachable only by a keybinding nobody

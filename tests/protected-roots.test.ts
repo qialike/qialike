@@ -238,13 +238,33 @@ describe('which backends actually enforce the list', () => {
     expect(landlock).toContain('never "less READ"')
   })
 
-  test('the tool layer is platform-independent apart from a case-fold', () => {
-    // The file-tool fence is what every platform actually gets; it must not hide
-    // behind a platform check that would silently disable it somewhere.
+  test('no platform check can silence the tool-layer fence', () => {
+    // The file-tool fence is what EVERY platform actually gets, so a platform
+    // check that skipped judging somewhere would be a hole in the one layer users
+    // rely on universally. A count is the wrong assertion (it broke on a wording
+    // change); the rule is that each check is a CORRECTNESS detail, never a gate.
     const source = readFileSync(join(REPO, 'packages', 'qialike-app', 'src', 'security-paths.ts'), 'utf8')
-    const platformChecks = source.match(/process\.platform[^\n]*/g) ?? []
-    expect(platformChecks.length, 'one platform branch, and it is the case-fold').toBe(1)
-    expect(platformChecks[0]).toContain('toLowerCase')
+    // The surrounding context, not just the line: the Windows wording lives in the
+    // ternary's body on the NEXT line, and a line-only match said "no drive" while
+    // the branch was plainly there.
+    const uses = [...source.matchAll(/process\.platform/g)]
+      .map((match) => source.slice(match.index, match.index + 140))
+    // Exactly two, and both are named here so a third one has to be justified:
+    //  1. `comparisonKey` case-folds on Windows (`C:\T` and `c:\t` are one dir);
+    //  2. the drive-root rejection WORDING (POSIX root vs a Windows volume).
+    expect(uses.length, uses.join(' | ')).toBe(2)
+    expect(uses.some((use) => use.includes('toLowerCase')), 'the case-fold').toBe(true)
+    expect(uses.some((use) => use.includes('drive')), 'the drive-root wording').toBe(true)
+    // And the decision path itself must contain none: this is the part that would
+    // actually stop judging a path on some platform.
+    // Just the DECISION function: everything after it (the persisted-list helpers,
+    // `checkProtectedPath`) is not on the judging path, and slicing to EOF pulled
+    // that wording in and failed for the wrong reason.
+    const start = source.indexOf('export function protectedPathDecision')
+    const end = source.indexOf('export const realGuardContext', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    expect(source.slice(start, end), 'the decision is platform-independent').not.toContain('process.platform')
   })
 })
 

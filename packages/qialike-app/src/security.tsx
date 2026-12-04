@@ -41,7 +41,7 @@
 
 import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join, posix, sep, win32 } from 'node:path'
 import React, { useRef } from 'react'
 import { Box, Text } from 'ink'
 import type { DOMElement } from 'ink'
@@ -163,21 +163,101 @@ function errorText(error: unknown): string {
 }
 
 /**
+ * `path` in the dialect a platform really uses.
+ *
+ * `node:path`'s defaults are the HOST's dialect, which is what production runs —
+ * but it also makes every Windows branch unreachable from a test on Linux, and an
+ * unreachable branch is how a multi-root bug ships twice. Threading the dialect
+ * lets a Linux test drive the Windows rules for real.
+ * @param platform - the platform whose path rules to use.
+ * @returns the matching `node:path` dialect.
+ */
+function dialectOf(platform: NodeJS.Platform): typeof posix {
+  return platform === 'win32' ? win32 : posix
+}
+
+/**
+ * Whether `dir` names the ROOT of its tree — `/` on POSIX, `C:\` on Windows.
+ *
+ * Expressed through `parse().root` rather than `dirname(dir) === dir`, because
+ * the two questions differ on Windows: `dirname` answers "is there a parent",
+ * `root` answers "which tree is this". Windows has ONE ROOT PER DRIVE with no
+ * common ancestor, so a browser that only asks the first question stops at
+ * `C:\` and can never see `E:\`.
+ * @param dir - a path to test.
+ * @param platform - the dialect to read it in.
+ * @returns true when `dir` is a root and therefore has no `../`.
+ */
+export function isRootPath(dir: string, platform: NodeJS.Platform = process.platform): boolean {
+  return dialectOf(platform).parse(dir).root === dir
+}
+
+/**
+ * The Windows drive roots that currently exist.
+ *
+ * Windows has no filesystem-wide root to walk up to, so the drives have to be
+ * ENUMERATED to be reachable at all — that is the whole reason this panel could
+ * only ever show `C:` (reported from a copy running out of `E:\work`). Probing
+ * the 26 letters is portable and needs no PowerShell, no `wmic` and no child
+ * process; a letter with no ready volume (an empty card reader, a disconnected
+ * network share) throws and is skipped rather than listed as a dead entry.
+ * @returns the existing drive roots, `C:\` first-scan order (i.e. alphabetical).
+ */
+export function windowsDrives(): string[] {
+  if (process.platform !== 'win32') return []
+  const drives: string[] = []
+  for (let letter = 65; letter <= 90; letter += 1) {
+    const root = `${String.fromCharCode(letter)}:\\`
+    try {
+      if (statSync(root).isDirectory()) drives.push(root)
+    } catch {
+      // No such volume, or none that is ready right now: not a browse target.
+    }
+  }
+  return drives
+}
+
+/** Options that exist for TESTS: the real call sites pass neither. */
+export interface BrowseOptions {
+  readonly platform?: NodeJS.Platform
+  /** Injected drive enumeration, so the Windows branch is testable off Windows. */
+  readonly drives?: () => readonly string[]
+}
+
+/**
  * Read one directory level for the browser.
  *
  * Subdirectories only — the guarded tools judge paths, not file contents, so
  * files would be rows that can be highlighted and then do nothing. `.`-entries
  * are listed (a dimmed `.config` is a likelier target than its absence) and
- * `../` leads whenever there is a parent. Symbolic links are listed WITHOUT
- * being resolved: entering one is an ordinary `readdirSync`, so a broken link or
- * a link loop lands in `error` (shown as a notice) instead of throwing out of a
- * render.
+ * `../` leads whenever a parent exists. Symbolic links are listed WITHOUT being
+ * resolved: entering one is an ordinary `readdirSync`, so a broken link or a link
+ * loop lands in `error` instead of throwing out of a render.
+ *
+ * AT A WINDOWS DRIVE ROOT the `../` slot carries the OTHER DRIVES instead. There
+ * is no parent to walk to, and offering nothing there is what made every drive
+ * but the starting one unreachable; the row is still marked `parent: true` so it
+ * is never mistaken for a directory that could be protected on its own (a whole
+ * volume is refused by `checkProtectedPath`).
+ * @param dir - the directory to list.
+ * @param options - test seams (platform, drive enumeration).
+ * @returns the rows, or an `error` when the directory cannot be read.
  */
-export function browseDirectory(dir: string): Listing {
+export function browseDirectory(dir: string, options: BrowseOptions = {}): Listing {
+  const platform = options.platform ?? process.platform
+  const dialect = dialectOf(platform)
   const rows: BrowseRow[] = []
-  const parent = dirname(dir)
-  // `dirname('/') === '/'`: no parent row at the filesystem root.
-  if (parent !== dir) rows.push({ path: parent, label: '../', parent: true, hidden: false })
+  if (!isRootPath(dir, platform)) {
+    rows.push({ path: dialect.dirname(dir), label: '../', parent: true, hidden: false })
+  } else if (platform === 'win32') {
+    const root = dialect.parse(dir).root
+    for (const drive of (options.drives ?? windowsDrives)()) {
+      // The drive being browsed is already "here": listing it would be a row that
+      // reloads the same directory under a different spelling.
+      if (drive.toLowerCase() === root.toLowerCase()) continue
+      rows.push({ path: drive, label: drive, parent: true, hidden: false })
+    }
+  }
   let names: string[]
   try {
     names = readdirSync(dir, { withFileTypes: true })
@@ -188,7 +268,7 @@ export function browseDirectory(dir: string): Listing {
   }
   names.sort((a, b) => a.localeCompare(b))
   for (const entry of names) {
-    rows.push({ path: join(dir, entry), label: `${entry}/`, parent: false, hidden: entry.startsWith('.') })
+    rows.push({ path: dialect.join(dir, entry), label: `${entry}/`, parent: false, hidden: entry.startsWith('.') })
   }
   return { rows }
 }
@@ -381,7 +461,14 @@ function enterRow(store: Store, row: BrowseRow): void {
 function goUp(store: Store): void {
   const parent = dirname(state.browseDir)
   if (parent === state.browseDir) {
-    state.notice = { tone: 'warning', text: 'already at the filesystem root' }
+    // Windows has a root PER DRIVE, so "the filesystem root" would be a lie there —
+    // and the useful next step is different too: pick another drive, not walk up.
+    state.notice = {
+      tone: 'warning',
+      text: process.platform === 'win32'
+        ? 'already at the root of this drive — pick another drive from the list'
+        : 'already at the filesystem root',
+    }
   } else {
     state.browseDir = parent
     state.index = 0

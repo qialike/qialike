@@ -327,7 +327,17 @@ export function checkProtectedPath(
   }
   const canonical = canonicalize(expanded)
   if (comparisonKey(canonical) === comparisonKey(dirname(canonical))) {
-    return { ok: false, rejection: { reason: 'the filesystem root cannot be protected — qialike itself could no longer run' } }
+    // A Windows drive is a root too, but "qialike itself could no longer run" is
+    // the wrong reason there: `E:\` has nothing to do with where qialike lives.
+    // The refusal is the same (a whole volume is not a target), the sentence is not.
+    return {
+      ok: false,
+      rejection: {
+        reason: process.platform === 'win32'
+          ? `${JSON.stringify(canonical)} is the root of a drive; pick a directory on it instead of the whole volume`
+          : 'the filesystem root cannot be protected — qialike itself could no longer run',
+      },
+    }
   }
   if (comparisonKey(canonical) === comparisonKey(home)) {
     // The path is NAMED, not just described: a user who meant `~/test` and reads
