@@ -215,6 +215,17 @@
     - id: tui-sidebar-toggle
       name: '@qialike/qialike-app/sidebar-toggle'
 
+    # Protected directories: `/security` opens a directory browser and persists a
+    # list of directories the model must neither read nor write (usually OUTSIDE
+    # the workspace, e.g. ~/test). The list is a USER policy, not a sandbox mode:
+    # it survives `danger-full-access`, /new and resume. Enforcement is two-layer
+    # — the tool waterfall in `index.tsx` (`security-paths.ts`) and, for spawned
+    # processes, the kernel mask this build patches into sandbox-local
+    # (`apps/tui-bin/harness-patches/protected-roots.mjs`). Both read the same
+    # `security` section of qialike.json.
+    - id: tui-security
+      name: '@qialike/qialike-app/security'
+
 
     - id: tui-models
       name: '@qialike/qialike-app/models'

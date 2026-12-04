@@ -26,6 +26,7 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { lastSandboxMode, partialEnforcementNotice, readOnlyBashDecision, unconfinedShellAskDecision, type SandboxMode } from './bash-policy.ts'
 import { blockedReadDecision } from './read-policy.ts'
+import { protectedPathDecision, readProtectedPaths, realGuardContext } from './security-paths.ts'
 import { turnEndNotice, type TurnEndReasonLike } from './turn-end-notice.ts'
 import { BUILD_MODE } from './build-mode.ts'
 import { versionFooterSuffix } from './version-footer.ts'
@@ -62,7 +63,7 @@ import { canSelfInstall } from './upgrade-policy.ts'
 import { installMethod } from './self-update.ts'
 import { emptySessionStats, createSessionStatsFolding, type SessionStats, type SessionStatsFolding } from './session-stats.ts'
 
-import { readHiddenProviders, readSection, readSidebarMode, resolveResumeLast, setHiddenProviders, setSidebarMode as persistSidebarMode, type SidebarMode } from './config.ts'
+import { readHiddenProviders, onSectionChange, readSection, readSidebarMode, resolveResumeLast, setHiddenProviders, setSidebarMode as persistSidebarMode, type SidebarMode } from './config.ts'
 import { findReusableBlank, foldSessionBlank, isPinned, listRowHeaders, prewarmTitles, rememberBlank, rememberFoldedTitle, rememberTitle, sessionBlank, sessionDisplayTitle, setHeadTitleProbe, type SessionHeaderLike, type SessionTitlesPersistence } from './session-titles.ts'
 import { lastActivity, touchSession } from './session-activity.ts'
 import { theme, type ThemePalette } from './theme.ts'
@@ -619,7 +620,7 @@ export class Store {
   private _input = ''
   private _cursor = 0
   private _composerImage: ComposerImage | null = null
-  private _panel: 'conversation' | 'approval' | 'connect' | 'question' | 'sessions' | 'export' | 'help' | 'themes' | 'file-refs' = 'conversation'
+  private _panel: 'conversation' | 'approval' | 'connect' | 'question' | 'sessions' | 'export' | 'help' | 'themes' | 'file-refs' | 'security' = 'conversation'
   /** One-line hint that a newer qialike is waiting; null when there is nothing to say. */
   private _updateHint: string | undefined
   private _commandFilter = ''
@@ -3719,6 +3720,40 @@ function effectiveSandboxMode(ctx: Context, session: unknown): SandboxMode | und
 }
 
 /**
+ * The directory one tool call's relative path arguments resolve against.
+ *
+ * Mirrors `fs-tools.ts`'s `resolutionCwd`: harness 0.2.1 moved the session's
+ * directory into the `workingDirectory` service, which the model can change
+ * mid-session, so the guard MUST resolve against the same base the tool itself
+ * will use — otherwise `read notes/x` would be judged in the launch directory
+ * while the tool opens it relative to a `working_directory` the model just
+ * changed, and a path could slip past the protected-root check by first `cd`-ing
+ * next to it.
+ *
+ * `get()` is synchronous and does no I/O, so this stays off the disk.
+ * @param ctx - plugin context; `workingDirectory` is read through `ctx.get` so a
+ *   composition without the service falls back instead of failing the call.
+ * @param exec - the tool execution supplying the calling agent.
+ * @returns the absolute directory to resolve relative paths against.
+ */
+function resolutionCwdFor(
+  ctx: Context,
+  exec: { readonly agent?: { readonly session?: unknown } },
+): string {
+  const session = exec.agent?.session
+  if (session === undefined) return process.cwd()
+  const directories = ctx.get('workingDirectory') as { get(target: unknown): string } | undefined
+  try {
+    const directory = directories?.get(session)
+    if (typeof directory === 'string' && directory !== '') return directory
+  } catch {
+    // A session the service cannot resolve yet: fall through to the header.
+  }
+  const cwd = (session as { header?: { cwd?: unknown } }).header?.cwd
+  return typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd()
+}
+
+/**
  * One line naming the repository overlay bin.ts applied (or skipped), or
  * undefined when there is none. The layer is applied with no prompt, so this is
  * the only thing standing between "silent" and "visible".
@@ -3847,12 +3882,45 @@ export function apply(ctx: Context, config: Config): void {
     return result
   })
 
-  // Three tool fences, strongest first. `read-only` denies commands that would
+  // Protected directories (`/security`) reach the KERNEL layer through the
+  // sandbox policy: the bwrap / Seatbelt profile builders read `protectedRoots`
+  // off the policy they are handed, so the mask travels with every confined shell
+  // call (see `apps/tui-bin/harness-patches/protected-roots.mjs`). The push lives
+  // HERE rather than in the /security plugin because this plugin is always
+  // mounted: a tree whose UI row was disabled must not keep the tool fence while
+  // the shell silently regains access to the directory the user protected.
+  const pushProtectedRoots = (): void => {
+    const policy = ctx.get('sandboxPolicy') as
+      | { setProtectedRoots?(paths: readonly string[]): void }
+      | undefined
+    try {
+      policy?.setProtectedRoots?.(readProtectedPaths())
+    } catch (error) {
+      // A host whose sandbox policy predates this method (or a tree without the
+      // service) keeps the tool-layer fence; it must not crash the TUI.
+      logErrorFileOnly('security', error)
+    }
+  }
+  // Two entry points on purpose. The direct call covers the ordinary boot, where
+  // the policy service is already mounted; `ctx.inject` covers a profile whose
+  // rows load this surface FIRST — without it the list would stay empty until the
+  // user touched /security, and a fresh session's first shell call would run
+  // against the unmasked profile. `inject` runs its callback once the service
+  // exists, so the mask is in place before the first `confine()`.
+  pushProtectedRoots()
+  ctx.inject(['sandboxPolicy'], () => { pushProtectedRoots() })
+  ctx.effect(() => onSectionChange('security', pushProtectedRoots))
+
+  // Four tool fences, strongest first. `read-only` denies commands that would
   // modify the filesystem, carrying the `[sandbox: …]` marker the model surfaces
   // for a `sandbox_permissions` escalation (which routes to the approval answerer
   // above). The secrets read guard then refuses reads of `.env`-family files,
   // `.git` internals, and the credential document — a confidentiality rule, so
-  // it is mode-independent and its reason says no escalation lifts it. Finally,
+  // it is mode-independent and its reason says no escalation lifts it. The
+  // protected-directory guard is the same shape for a user-named ROOT: it is
+  // consulted for every file tool (read and write alike) and, like the secrets
+  // guard, no sandbox mode lifts it — the kernel mask is the boundary the shell
+  // sees, not an alternative to this one. Finally,
   // when the mounted executor applies NO kernel confinement — a host whose shell
   // reports no `sandboxMode`, such as Windows before the ACL restricted-token
   // runner could be bundled — every shell call is asked instead of running
@@ -3860,11 +3928,13 @@ export function apply(ctx: Context, config: Config): void {
   // shell ignored it, and no denial would ever fire to trigger the escalation
   // path.
   // fs mutations are fenced separately by the (pure-JS) fs-sandbox row. The
-  // shell rules live in `bash-policy.ts` and the read rule in `read-policy.ts`,
-  // so each stays pure and independently testable.
+  // shell rules live in `bash-policy.ts`, the read rule in `read-policy.ts` and
+  // the root rule in `security-paths.ts`, so each stays pure and independently
+  // testable.
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     return readOnlyBashDecision(exec, store.permission)
       ?? blockedReadDecision(exec)
+      ?? protectedPathDecision(exec, realGuardContext(readProtectedPaths(), resolutionCwdFor(ctx, exec)))
       ?? unconfinedShellAskDecision(exec, {
         permission: store.permission,
         // The capability fact, not `process.platform`: an executor that applies

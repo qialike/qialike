@@ -1,7 +1,7 @@
 {
   "name": "@qialike/qialike-app",
   "description": "The dsh TUI bundle: a full-screen Ink/React terminal surface over dsh-base, with a single interactive agent session.",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "publishConfig": {
     "access": "public"
   },
@@ -73,6 +73,10 @@
     "./sidebar-toggle": {
       "types": "./lib/types/sidebar-toggle.d.ts",
       "default": "./lib/sidebar-toggle.js"
+    },
+    "./security": {
+      "types": "./lib/types/security.d.ts",
+      "default": "./lib/security.js"
     },
     "./selftest": {
       "types": "./lib/types/selftest.d.ts",

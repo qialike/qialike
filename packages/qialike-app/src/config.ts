@@ -94,7 +94,7 @@ export type SidebarMode = 'auto' | 'on' | 'off'
 // any more: it names an unknown namespace, and inventing a use for it would be worse
 // than leaving it where it is.
 export type PluginSectionKey =
-  | 'llm' | 'opencode' | 'china_gateways' | 'foreign_gateways' | 'theme' | 'update' | 'bee'
+  | 'llm' | 'opencode' | 'china_gateways' | 'foreign_gateways' | 'theme' | 'update' | 'bee' | 'security'
 
 /** The settings namespace each section used to be registered under. */
 export const SECTION_NAMESPACES: Record<PluginSectionKey, readonly string[]> = {
@@ -105,6 +105,7 @@ export const SECTION_NAMESPACES: Record<PluginSectionKey, readonly string[]> = {
   theme: ['qialike-theme'],
   update: ['qialike-update'],
   bee: ['qialike-bee'],
+  security: ['qialike-security'],
 }
 
 /** The parsed config document. */
@@ -134,6 +135,16 @@ export interface TuiConfig {
   foreign_gateways?: { enabled?: boolean }
   theme?: { colorscheme?: string; colors?: Record<string, string> }
   update?: { auto?: boolean | 'notify' }
+  /**
+   * Directories the model must not read or write (`/security`).
+   *
+   * Read by `security-paths.ts`, which is the only module that interprets it. A
+   * stored path is absolute and canonical; `~` is expanded when it is added, not
+   * when it is read, so a later `$HOME` change cannot silently re-point an entry
+   * at a different tree. Persisted at the USER level on purpose: the promise is
+   * about the directory, not about this session or this workspace.
+   */
+  security?: { protected_paths?: string[] }
   /** QiaLike Bee (qialike's own gateway route): absent means {@link DEFAULT_BEE_ENABLED}. */
   bee?: { enabled?: boolean }
   /** One-time record of the settings.yaml migration. Its PRESENCE is the latch:

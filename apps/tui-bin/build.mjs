@@ -34,6 +34,7 @@ import { ACL_PACKAGE_DIR, patchDeleteConstraint } from './harness-patches/delete
 import { patchCjsInterop } from './harness-patches/cjs-interop.mjs'
 import { patchNoSelfKill } from './harness-patches/no-self-kill.mjs'
 import { patchPolicyAndHygiene } from './harness-patches/policy-and-hygiene.mjs'
+import { patchProtectedRoots } from './harness-patches/protected-roots.mjs'
 import { patchWindowsAclGrant } from './harness-patches/windows-acl-grant.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)), '..')
@@ -852,6 +853,15 @@ function createResolveFarm() {
   // allow-list the fence enforces, and the shared temp tree gets its stale
   // `dsh-*` residue reclaimed (see the module).
   patchPolicyAndHygiene({ root: join(ROOT, 'apps/tui-bin/x'), log: console.log })
+  // `/security`: the directories the user protects have to reach the KERNEL
+  // layer, because a tool-layer check cannot stop a spawned process from opening
+  // the path. The policy object carries the list (`protectedRoots`) and the
+  // bwrap / Seatbelt profile builders turn it into a mask / deny rule; the
+  // model-facing policy sentence names it at the same time (see the module).
+  // Both edits of the sandbox-policy file have disjoint markers, so it does not
+  // matter which of the two runs first — this order is simply the one a
+  // re-vendored tree will apply.
+  patchProtectedRoots({ root: join(ROOT, 'apps/tui-bin/x'), log: console.log })
   // Default imports of CJS-only packages: Node's interop supplies a default, Bun's
   // ESM resolution does not, and the compile fails on the missing export before any
   // target is written (see the module).

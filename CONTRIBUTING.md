@@ -109,7 +109,21 @@ packages/qialike-app/repro-*.mjs
                         headless render harnesses for real rendering defects
 examples/cordis.yml     a deploy overlay pinning model + workspace
 tests/smoke.mjs          keyless REAL-composition boot smoke
+apps/tui-bin/harness-patches/
+                        build-time patches: asserted anchors + idempotency
+                        markers, editing the COPIES under x/
 ```
+
+**The upstream `deepseek-harness` checkout is read-only, without exception.** qialike never forks
+it: every harness-side fix lives in `apps/tui-bin/harness-patches/*.mjs` and is applied by the build
+to the vendored copies under `apps/tui-bin/x/`; the checkout itself is only ever **read**. This is
+not left to discipline — the harness gitignores `lib/`, which is exactly the tree the patches edit,
+so a clean `git status` **proves nothing**. That gap was hit for real once: a test pointed its
+fixtures at the checkout while the patch ignored its injected writer, and the upstream build output
+was rewritten. `protected-roots.mjs` now refuses to write any path under
+`<checkout>/packages|apps|vendor|native/`, and `tests/protected-roots.test.ts` pins the refusal. To
+verify a checkout is unpolluted, compare its sha256 against the published artifact
+(`npm pack @deepseek-ai/dsh-sandbox-policy@<same version>`) — not `git status`.
 
 `cordis.patch.yml` rides over `dsh-base`, and the OS-level sandbox rows are enabled on every platform —
 bash runs via `ctx.sandbox.confine()` (bwrap, or qialike's own embedded Landlock launcher, on Linux;

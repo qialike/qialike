@@ -55,7 +55,8 @@ itself — showing every step and the model's streamed output on one screen.
   Volcengine, SiliconFlow. Selecting one is all it takes (mostly OpenAI-compatible; Anthropic and
   MiniMax speak their native Messages protocol), and `Ctrl+T` cycles the reasoning effort.
 - **Everything under `/`**: typing `/` opens the completion palette — `/models`, `/sessions`,
-  `/theme`, `/export`, `/plan`, `/goal`, `/compact`, `/sidebar` and more; `↑/↓` to move, `Enter` to run.
+  `/theme`, `/export`, `/plan`, `/goal`, `/compact`, `/sidebar`, `/security` and more; `↑/↓` to move,
+  `Enter` to run.
 - **Also opens in a browser**: `qialike web` starts the Web UI DeepSeek Harness ships — it forwards
   the whole invocation to the installed `dsh` CLI (`dsh web`, the official alias of `dsh --profile
   web`). That surface is the harness's own; qialike does not reimplement it, and the `dsh`
@@ -189,6 +190,17 @@ scheme — the palette has no second near-black to offer, so that mode is **degr
   `danger-full-access` does not lift it. **It fences the read tools only**: a shell command that
   names those files still reads them — a gap recorded honestly here, and one Gemini CLI shares.
 
+**These layers differ by BOTH platform and layer**, so the short answer is: **the file tools refuse on
+all three platforms; the shell is only covered on Linux (bwrap) and macOS (Seatbelt), and never on
+Windows.** Every cell above is written from the code (`protectedRoots` is consumed only by
+`bwrapProfileArgs` and `seatbeltProfileArgs`, and `tests/protected-roots.test.ts` pins that).
+
+How well each cell is verified also differs, and that matters: **the Linux/bwrap path was really run**
+(real `bwrap` invocations: unreadable, and writes fail with `Read-only file system`); **the macOS
+Seatbelt rules are pinned as text only, never executed on real hardware** (CI runs `ubuntu-24.04`
+alone); and **Windows has no kernel layer by design**. So the macOS row is "true by SBPL semantics",
+not "verified".
+
 **A repository overlay is applied automatically at startup, so it gets its own policy.** A
 repository is not you: `git clone <repo> && qialike` must not quietly start a process or quietly
 loosen your sandbox. Two consequences:
@@ -206,6 +218,40 @@ loosen your sandbox. Two consequences:
 When a repository overlay is active the hero says so (`⚠ repo overlay applied: …`);
 `--no-project-overlay` (or `QIALIKE_NO_PROJECT_OVERLAY=1`) ignores that layer for one run; and
 `qialike plugin list` prints the layer, the rows that run processes, and the trust state.
+
+### Putting a directory off limits: `/security`
+
+Directories outside the workspace (`~/test`, client material, another checkout) are **readable** by
+default — that is what "reads open" above means. `/security` names the ones the model must neither
+read nor write:
+
+```
+/security            # directory browser: ↑/↓ move, Enter open, space protect, d remove, Esc close
+/security ~/test     # or name the path directly
+/security rm ~/test
+```
+
+The list lives in `qialike.json` under `security.protected_paths` (absolute, `~` expanded, symlinks
+resolved) and is **not** session state: it survives a workspace change, `/new`, and resume. Nor is it
+a sandbox mode — switching to `danger-full-access` with Tab does not lift it, and the denial says so
+out loud: `sandbox_permissions` cannot help.
+
+Enforcement has two layers, and **both are needed** because each has a gap:
+
+| | File tools (`read`/`write`/`edit`/`glob`/`grep`/`delete`/`move`) | Processes a shell spawns |
+|---|---|---|
+| Linux (bubblewrap) | refused | kernel mask: unreadable, writes fail with `Read-only file system` |
+| macOS (Seatbelt) | refused | `(deny file-read* file-write*)` — reads and writes |
+| Linux (Landlock only) | refused | **not covered**: Landlock is an allow-list and cannot subtract from `/` |
+| Windows (ACL) | refused | **no mask at all**: `protectedRoots` reaches only the bwrap and Seatbelt builders, and the ACL runner never reads it — shell reads stay open, and a protected directory *inside* the workspace stays shell-writable |
+| any platform + `danger-full-access` | refused | **not covered**: the shell never enters the sandbox in that mode |
+
+Two more limits, recorded rather than papered over: recursive tools (`grep`/`glob`/`delete`) also
+refuse a **parent** path, because ripgrep would descend into the protected directory itself; and
+`/security` can only reach tools that take harness path arguments and confined shell calls — **MCP
+tools, user-installed plugin tools, and arbitrary code execution under PTC mode** are outside it. On
+the acceptance side, an entry whose directory was deleted or renamed stops being masked (a missing
+mask path makes bwrap fail the whole command), and the tool layer still refuses it.
 
 ## Data and responsibility
 
@@ -596,6 +642,18 @@ token URL does not change: `ssh -L 8080:localhost:3080 user@headless-host`, then
   automatically at ≥110 columns. Bare `/sidebar` cycles `auto → on → off`, `/sidebar on|off|auto`
   sets a mode, and **clicking the Steps title bar** does the same; the choice persists in
   `~/.dsh/qialike.json`.
+- **`/security` directory guard**: bare `/security` opens a **directory browser** (starting at `~`) —
+  `↑/↓`/`j`/`k` move, `PgUp`/`PgDn`/`Home`/`End` jump, `Enter`/`→`/`l` enter, `←`/`h`/`Backspace` go up,
+  **`space` protects the highlighted row**, **`a` protects the directory being shown**, and
+  **`Ctrl+D` twice** removes the protection on the highlighted row — the same mechanism as deleting
+  in `/sessions`: the first press shows `unprotect "~/test"? Ctrl+D again to confirm · Esc to
+  cancel` and the second removes it, while `Esc` at that moment only cancels the pending removal
+  (the panel stays open; a second `Esc` closes it) and any other key cancels it too;
+  `[` / `]` switch focus between the protected list and the browser, `Esc` closes; the pointer hovers
+  to select and a left click selects a row (a click never enters a directory and never deletes). Arguments work too: `/security ~/test` adds, `/security rm ~/test`
+  removes. The list lives in `~/.dsh/qialike.json` under `security.protected_paths`, persists, and is
+  independent of the sandbox mode; the two enforcement layers and each gap are under "Security
+  boundaries".
 - **Layout**: a conversation column (transcript plus the input dock) and the Steps panel
   on the right.
 - **Live run status (the screen never *looks* frozen)**: while the agent runs, the status bar keeps

@@ -49,7 +49,7 @@ qialike 是一个跑在终端里的全屏 AI 编程 Agent：你在项目目录�
   Hugging Face，国内如通义千问 Qwen、智谱 GLM、Kimi、MiniMax、火山引擎、硅基流动；选中即接入（OpenAI 兼容
   为主，Anthropic/MiniMax 走原生 Messages 协议），`Ctrl+T` 循环切换推理强度。
 - **操作集中在 `/`**：输入 `/` 弹出补全面板——`/models`、`/sessions`、`/theme`、`/export`、`/plan`、
-  `/goal`、`/compact`、`/sidebar` 等，`↑/↓` 选择、`Enter` 执行。
+  `/goal`、`/compact`、`/sidebar`、`/security` 等，`↑/↓` 选择、`Enter` 执行。
 - **也能开在浏览器里**：`qialike web` 启动 DeepSeek Harness 自带的 Web 界面——把整条调用原样转发给已安装
   的 `dsh` CLI（`dsh web`，即 `dsh --profile web` 的官方别名）。该界面由 harness 自己提供，qialike 不复刻
   它；所需的 `dsh` 前提见「环境要求」。两端**共用同一份会话存储**：同一工作区下，web 里开的会话可直接用
@@ -152,6 +152,16 @@ QIALIKE_COLOR=24bit qialike
   这条在任何沙箱模式下都生效，`danger-full-access` 也不解除。**它只拦读工具**：shell 命令里点名这些文件仍
   读得到——这是如实记录的缺口，Gemini CLI 同样存在。
 
+**这三层覆盖的，是「哪个平台」和「哪一层」两个维度。** 一句话结论：**文件工具三个平台都拒绝；shell 只有
+Linux（bwrap）和 macOS（Seatbelt）挡得住，Windows 上一律挡不住。** 上面表格里每一格都是照代码写的
+（`protectedRoots` 只被 `bwrapProfileArgs` / `seatbeltProfileArgs` 消费，`tests/protected-roots.test.ts`
+钉住了这一点）。
+
+验证程度也不一样，这点必须说清楚：**Linux 的 bwrap 路径是真跑过的**（真实 `bwrap` 调用，读不到 + 写报
+`Read-only file system`）；**macOS 的 Seatbelt 规则只做了文本断言，没有在真机上跑过**，CI 也只有
+`ubuntu-24.04` 一条流水线；**Windows 则是设计上就没有内核层**。所以 macOS 那一格属于"按 SBPL 语义应当如此"，
+不是"已验证"。
+
 **仓库 overlay 在启动时自动应用，所以它有自己的一套策略。** 仓库不等于你本人：
 `git clone <仓库> && qialike` 不能悄悄跑起一个进程，也不能悄悄放宽你的沙箱。两条后果：
 
@@ -166,6 +176,36 @@ QIALIKE_COLOR=24bit qialike
 仓库 overlay 生效时 hero 会明说（`⚠ repo overlay applied: …`）；`--no-project-overlay`（或
 `QIALIKE_NO_PROJECT_OVERLAY=1`）这一次启动直接忽略该层；`qialike plugin list` 会打印该层、其中会跑进程的
 行以及信任状态。
+
+### 把某个目录设为禁区：`/security`
+
+工作区之外的目录（`~/test`、客户资料、另一个仓库）默认对模型是**可读**的——上面那条「读不限」正是这个意
+思。`/security` 让你点名这些目录，模型既不读也不写：
+
+```
+/security            # 目录浏览器：↑/↓ 移动、Enter 进入、space 保护高亮目录、a 保护当前目录、Ctrl+D 连按两次取消保护、Esc 关闭
+/security ~/test     # 或直接给路径
+/security rm ~/test
+```
+
+清单存在 `qialike.json` 的 `security.protected_paths`（绝对路径、`~` 已展开、软链已解析），**不是**会话状态：
+换工作区、`/new`、resume 之后仍然有效。它也不是沙箱模式——按 Tab 切到 `danger-full-access` 不会解除它，
+拒绝语里会明说 `sandbox_permissions` 解不开。
+
+生效范围分两层，**两层都要有，各自有缺口**：
+
+| | 文件工具（`read` / `write` / `edit` / `glob` / `grep` / `delete` / `move`） | shell 里 spawn 的进程 |
+|---|---|---|
+| Linux（bubblewrap） | 拒绝 | 内核掩码：读不到，写报 `Read-only file system` |
+| macOS（Seatbelt） | 拒绝 | `(deny file-read* file-write*)`，读写都不行 |
+| Linux（只有 Landlock） | 拒绝 | **挡不住**：Landlock 是白名单，无法从 `/` 里减掉一个目录 |
+| Windows（ACL） | 拒绝 | **无掩码**：`protectedRoots` 只被 bwrap / Seatbelt 读取，ACL runner 不读它；shell 仍读得到，且当禁区在工作区内时也**写得进** |
+| 任意平台 + `danger-full-access` | 拒绝 | **挡不住**：该模式下 shell 根本不进沙箱 |
+
+还有两个如实记录的限制：递归工具（`grep` / `glob` / `delete`）连**父目录**一起拒绝，否则 ripgrep 会自己走
+进去；`/security` 只管得到经过 harness 路径参数的工具与受限的 shell，**MCP 工具、用户安装的插件工具、以及
+PTC 模式下的任意代码执行**不在其内。另外验收层面：禁区目录被删掉或改名的条目会自动停止掩码（否则 bwrap 会
+连整条命令一起失败），工具层仍然拒它。
 
 ## 数据与责任
 
@@ -486,6 +526,15 @@ ssh -L 3080:localhost:3080 user@headless-host
   `todo_write` 时显示 `no plan yet`）在终端宽度 ≥110 列时自动显示。无参 `/sidebar` 循环 `auto → on → off`，
   `/sidebar on|off|auto` 直接设档，
   **鼠标点击 Steps 标题栏**同样可切换；选择持久化到 `~/.dsh/qialike.json`。
+- **`/security` 目录禁区**：无参打开**目录浏览器**（默认从 `~` 开始）——`↑/↓`/`j`/`k` 移动、`PgUp`/`PgDn`/
+  `Home`/`End` 跳转、`Enter`/`→`/`l` 进入、`←`/`h`/`Backspace` 返回上级、**`space` 保护高亮的那一行**、
+  **`a` 保护当前所在目录**、**`Ctrl+D` 连按两次取消保护**——与 `/sessions` 的删除是同一套机制：第一次在底部显示
+  `unprotect "~/test"? Ctrl+D again to confirm · Esc to cancel`，第二次才删；此时按 `Esc` 只撤销待确认
+  （面板不关，再按一次才关），任何其他键也立即撤销、
+  `[` 与 `]` 在「已保护区」与「浏览区」之间切换焦点、`Esc` 关闭；鼠标悬停选中、左键点行选中（点击不会进入
+  目录，也不会删除）。也可带参直达：`/security ~/test` 添加、`/security rm ~/test`
+  移除、裸 `/security` 列清单（无 TUI 时）。清单存在 `~/.dsh/qialike.json` 的 `security.protected_paths`，
+  持久且与沙箱模式无关；两层生效范围与各处缺口见「安全边界」。
 - **布局**：对话列（转写区 + 底部输入框）+ 右侧 Steps 面板。
 - **运行状态"活性指示"（界面不会"看起来像卡死"）**：agent 运行期间，底部状态栏持续显示**相位与经过秒数**
   ——`⠙ thinking · 12s · Esc to pause`（模型思考）、`⠴ answering · Ns`（正文流式）；工具调用时显示当前工

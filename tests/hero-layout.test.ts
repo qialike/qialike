@@ -607,7 +607,8 @@ describe('the palette window (paletteWindow / paletteContentRows)', () => {
       expect(box.last, `rows=${rows}`).toBe(heroPaletteBottomRow(rows, l.paletteBottomMargin))
     }
     // …so a tall terminal shows the whole list and a short one degrades instead of
-    // clipping (pty-measured: 15 commands from 24 rows up, 9 at 133×20).
+    // clipping (pty-measured: 16 commands from 24 rows up, 9 at 133×20 — the count is
+    // the registered slash-command set, which /security took from 15 to 16).
     const tall = heroLayout({ ...BASE, rows: 37 })
     expect(heroPaletteLimitRows(37, tall.paletteBottomMargin, 15)).toBe(15)
     const short = heroLayout({ ...BASE, rows: 18 })

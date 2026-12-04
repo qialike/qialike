@@ -96,7 +96,18 @@ packages/qialike-app/repro-*.mjs
                         真机渲染缺陷用的 headless 复现装置
 examples/cordis.yml     一处部署 overlay：固化模型与工作区
 tests/smoke.mjs         无 key 的 REAL-composition 启动冒烟
+apps/tui-bin/harness-patches/
+                        构建期补丁：锚点断言 + 幂等标记，改的是 x/ 里的**副本**
 ```
+
+**上游 `deepseek-harness` 检出是只读的，一条例外都没有。** qialike 从不 fork 它：所有 harness 侧
+修复都落在 `apps/tui-bin/harness-patches/*.mjs`，由构建作用到 `apps/tui-bin/x/` 下那份 vendored 副本上，
+检出本身只被**读**。这条不是靠自觉：harness 的 `.gitignore` 忽略了 `lib/`，而补丁改的恰好就是 `lib/`，
+所以 `git status` 干净**证明不了**任何事——曾经有一次测试把 fixtures 指向检出、补丁又忽略了注入的 writer，
+于是真的改写了上游的构建产物。现在 `protected-roots.mjs` 在写入前拒绝任何
+`<checkout>/packages|apps|vendor|native/` 下的路径，`tests/protected-roots.test.ts` 钉住这条。
+若要验证检出未被污染，比对已发布产物（`npm pack @deepseek-ai/dsh-sandbox-policy@<同名版本>`）的
+sha256，而不是看 `git status`。
 
 `cordis.patch.yml` 在 `dsh-base` 之上，OS 级沙箱行在所有平台都已启用。单文件里要把 Windows 那一档跑起来，
 有两样必须自带：它依赖的原生 `koffi`（由 `apps/tui-bin/stub/koffi.js` 顶替），以及 **runner 进程本身**——

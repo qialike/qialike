@@ -7,8 +7,14 @@ preview, a minor bump may carry a breaking change — those are marked `!`.
 
 **One line per change.** Every entry states one change in a single line — the bolded claim, then
 at most one clause of why or what it costs. Detail belongs elsewhere: the reasoning, measurements
-and reproduction steps go in the release log (`~/deepseek/docs/cli/qialike-cli-update.md`), which
-this file is a summary of, not a substitute for.
+and reproduction steps go in the release log (maintained privately, outside this repository),
+which this file is a summary of, not a substitute for.
+
+## [0.16.4] - 2026-12-04
+
+### Added
+
+- **`/security` puts user-named directories off limits** — neither the file tools nor a confined shell can reach them, and no sandbox mode lifts it; usage is in the README.
 
 ## [0.16.3] - 2026-11-30
 

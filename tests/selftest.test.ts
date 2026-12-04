@@ -17,8 +17,8 @@ function fakeDeps(overrides?: {
   commands?: string[]
   panels?: string[]
 }): { commands: { list(): { name: string }[] }; panels: { byId(id: string): unknown } } {
-  const commands = overrides?.commands ?? ['help', 'think', 'compact', 'clear', 'exit', 'models', 'sessions', 'export', 'new', 'goal', 'plan', 'theme', 'selftest']
-  const panels = overrides?.panels ?? ['conversation', 'approval', 'question', 'connect', 'sessions', 'export', 'help', 'themes']
+  const commands = overrides?.commands ?? ['help', 'think', 'compact', 'clear', 'exit', 'models', 'sessions', 'export', 'new', 'goal', 'plan', 'theme', 'security', 'selftest']
+  const panels = overrides?.panels ?? ['conversation', 'approval', 'question', 'connect', 'sessions', 'export', 'help', 'themes', 'security']
   return {
     commands: { list: () => commands.map((name) => ({ name })) },
     panels: { byId: (id) => (panels.includes(id) ? { id } : undefined) },
@@ -30,7 +30,7 @@ describe('selftest in-process checks', () => {
     // Read-only: `/compact` is registered only after the attach. It used to make
     // the whole battery report 7/8 with `missing: compact` (measured on a real
     // terminal) — a self-test crying wolf about the documented phase split.
-    const deps = fakeDeps({ commands: ['help', 'think', 'clear', 'exit', 'models', 'sessions', 'export', 'new', 'goal', 'plan', 'theme', 'selftest'] })
+    const deps = fakeDeps({ commands: ['help', 'think', 'clear', 'exit', 'models', 'sessions', 'export', 'new', 'goal', 'plan', 'theme', 'security', 'selftest'] })
     const readonly = syncChecks({ ...deps, pendingCommands: ['compact'] })
     const registry = readonly.find((c) => c.name === 'command registry')
     expect(registry?.ok).toBe(true)
@@ -38,7 +38,7 @@ describe('selftest in-process checks', () => {
     // ...but without the phase hint the same registry still fails.
     expect(syncChecks(deps).find((c) => c.name === 'command registry')?.ok).toBe(false)
     // ...and a command missing for any OTHER reason still fails.
-    const broken = fakeDeps({ commands: ['think', 'compact', 'clear', 'exit', 'models', 'sessions', 'export', 'new', 'goal', 'plan', 'theme', 'selftest'] })
+    const broken = fakeDeps({ commands: ['think', 'compact', 'clear', 'exit', 'models', 'sessions', 'export', 'new', 'goal', 'plan', 'theme', 'security', 'selftest'] })
     expect(syncChecks({ ...broken, pendingCommands: ['compact'] }).find((c) => c.name === 'command registry')?.ok).toBe(false)
   })
 
