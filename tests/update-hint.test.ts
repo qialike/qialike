@@ -110,46 +110,42 @@ describe('reading the launcher report', () => {
 })
 
 describe('what the user is shown', () => {
-  test('an automatic patch says it is updating, and names the version', () => {
-    // The four wordings were specified by the user (2026-10-20). This is the case a
-    // patch on a layout the updater owns produces: it installs itself, so the hint
-    // reports progress rather than asking for anything.
-    const hint = updateHintText({ installed: '0.11.3', version: '0.11.4', urls: [], phase: 'installing' })
-    expect(hint).toBe('newer qialike v0.11.4 (you have 0.11.3) - updating')
+  test('a patch that installs itself says it is updating', () => {
+    // A patch on a layout the updater owns: it installs by itself, so the hint reports
+    // progress rather than asking for anything. `0.16.3 -> 0.16.4` is exactly this
+    // case — a patch is never the user's job unless the install fails.
+    const hint = updateHintText({ installed: '0.16.3', version: '0.16.4', urls: [], phase: 'installing' })
+    expect(hint).toBe('new v0.16.4 (now 0.16.3) - updating')
     // A status line is one row in a bordered bar: the two 85-character URLs cannot be
-    // in it, or the fact itself would be the part that gets truncated away. The added
-    // "(you have …)" costs 20 characters and still leaves room on an 80-column bar.
+    // in it, or the fact itself would be the part that gets truncated away.
     expect(hint.length).toBeLessThan(90)
     expect(hint).not.toContain('http')
   })
 
-  test('a copy that can only be REPLACED keeps the original wording', () => {
-    // Windows hand-placed, or an unmanaged layout anywhere: `qialike upgrade` runs the
-    // shell installer, and Windows has no bash — so telling this copy to run the
-    // command sends the user at something that cannot work. It keeps the sentence that
-    // points at `/upgrade`, which is where the download LINKS are.
-    expect(updateHintText({ installed: '0.11.3', version: '0.11.4', urls: [], phase: 'manual', manual: true, downloadOnly: true }))
-      .toBe('Update available: 0.11.4 - /upgrade for links')
-    // A minor bump on such a copy is the same situation, not a different one.
-    expect(updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], phase: 'manual', manual: true, downloadOnly: true }))
-      .toBe('Update available: 0.12.0 - /upgrade for links')
-  })
-
-  test('an npm copy is told the command, because npm can run it', () => {
-    // Same `manual` flag, different capability: `downloadOnly` is what separates the
-    // two. This is the case the flag exists for.
-    const npm = { installed: '0.11.3', version: '0.12.0', urls: [], phase: 'manual' as const, manual: true }
-    expect(updateHintText(npm)).toBe("newer qialike v0.12.0 (you have 0.11.3) - run 'qialike upgrade'")
-    expect(updateHintText({ ...npm, downloadOnly: false })).toBe(updateHintText(npm))
-  })
-
-  test('a release this copy cannot install names the command instead', () => {
-    // A minor/major bump, or a copy nobody's package manager owns.
-    expect(updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], phase: 'manual', manual: true }))
-      .toBe("newer qialike v0.12.0 (you have 0.11.3) - run 'qialike upgrade'")
+  test('a minor/major bump is the user\'s call, in the requested shape', () => {
+    // The wording the user specified (2026-12-05), which is now the ONLY sentence a
+    // copy that needs the user ever sees: `new v<release> (now <installed>) - run
+    // '/upgrade'`. A minor move like 0.16.3 -> 0.17.0 is precisely the manual case.
+    expect(updateHintText({ installed: '0.16.3', version: '0.17.0', urls: [], phase: 'manual', manual: true }))
+      .toBe("new v0.17.0 (now 0.16.3) - run '/upgrade'")
     // `manual` alone is enough; `phase` is the same fact spelled for the other callers.
-    expect(updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], manual: true }))
-      .toBe("newer qialike v0.12.0 (you have 0.11.3) - run 'qialike upgrade'")
+    expect(updateHintText({ installed: '0.16.3', version: '0.17.0', urls: [], manual: true }))
+      .toBe("new v0.17.0 (now 0.16.3) - run '/upgrade'")
+    // A major bump reads the same way.
+    expect(updateHintText({ installed: '0.16.3', version: '1.0.0', urls: [], manual: true }))
+      .toBe("new v1.0.0 (now 0.16.3) - run '/upgrade'")
+  })
+
+  test('a copy the updater cannot replace is told the same thing', () => {
+    // Windows hand-placed, or an unmanaged layout: `/upgrade` is still the right
+    // instruction, because that command is where the download LINKS live. The hint no
+    // longer distinguishes the two — the TUI answers "install or links" when it is run,
+    // and guessing here is how the old wording ended up naming bash on Windows.
+    expect(updateHintText({ installed: '0.11.3', version: '0.11.4', urls: [], phase: 'manual', manual: true }))
+      .toBe("new v0.11.4 (now 0.11.3) - run '/upgrade'")
+    // Same for an npm copy, which is the same capability question answered differently.
+    expect(updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], phase: 'manual', manual: true }))
+      .toBe("new v0.12.0 (now 0.11.3) - run '/upgrade'")
   })
 
   test('a finished update stays on the line until the user restarts', () => {
@@ -163,10 +159,9 @@ describe('what the user is shown', () => {
   test('BOTH versions are named, and no third one leaks in', () => {
     // This reverses an earlier rule on purpose. The line is a snapshot taken once at
     // startup and it keeps being shown after the release it announced has moved on, so
-    // a session started while 0.16.1 was newest rendered `newer qialike v0.16.1` beside
-    // a `qialike --version` of 0.16.1 — two identical numbers, no way to tell which was
-    // which, and the user reasonably reporting the notice as wrong. Naming the installed
-    // version makes the sentence self-evident, and `updateNoticeLines` already did it.
+    // a line carrying only the offered version looks like it contradicts
+    // `qialike --version`. Naming the installed version makes the pair self-evident,
+    // and `updateNoticeLines` already did it.
     const hint = updateHintText({ installed: '0.11.3', version: '0.12.0', urls: [], manual: true })
     expect(hint).toContain('0.11.3')
     expect(hint).toContain('0.12.0')
@@ -183,6 +178,47 @@ describe('what the user is shown', () => {
     ])
     // Whole lines, so selecting or copying one never drags a neighbour in.
     for (const url of lines.slice(1)) expect(url).toMatch(/^https:\/\//)
+  })
+
+  test('a FAILED automatic install names the release, not the build still running', () => {
+    // The reported line: `newer qialike v0.16.3 (you have 0.16.3) - run 'qialike upgrade'`.
+    // Two identical numbers, one of them declared newer than the other, and the release
+    // that actually exists never mentioned. The relay was passing the INSTALLED version
+    // as the offered one for a failed `install` decision, and the wording said "newer"
+    // about something that never landed.
+    const hint = updateHintText({
+      installed: '0.16.3', version: '0.16.4', urls: [], phase: 'failed', manual: true,
+    })
+    expect(hint).toBe("update to v0.16.4 failed (now 0.16.3) - run '/upgrade'")
+    expect(hint).not.toContain('newer')
+    // Both numbers, the release first — the same pair discipline as every other line.
+    expect(hint.match(/\d+\.\d+\.\d+/g)).toEqual(['0.16.4', '0.16.3'])
+  })
+
+  test('a version that is not actually newer is not announced at all', () => {
+    // The invariant behind that report: 'newer' is a claim about two versions, and it
+    // is false whenever the offered one is not past the installed one. '' is how the
+    // composer says "nothing to say" — the store clears the line for it.
+    expect(updateHintText({ installed: '0.16.3', version: '0.16.3', urls: [], manual: true })).toBe('')
+    // A release host's tag can arrive `v`-prefixed while the binary reports bare; that
+    // is the same version, not a newer one.
+    expect(updateHintText({ installed: '0.16.3', version: 'v0.16.3', urls: [], manual: true })).toBe('')
+    // A lagging mirror is caught here too, so a stale report cannot become a downgrade
+    // prompt.
+    expect(updateHintText({ installed: '0.16.3', version: '0.16.2', urls: [], manual: true })).toBe('')
+    // A finished install still says so: the running process IS the old build, and that
+    // is the whole point of the line.
+    expect(updateHintText({ installed: '0.16.3', version: '0.16.3', urls: [], phase: 'installed' }))
+      .toBe('Updated, please restart qialike')
+  })
+
+  test('a v-prefixed tag is not printed with a second v', () => {
+    // GitHub's tags are `v0.16.4`; every template writes its own `v`, so the raw tag
+    // rendered `vv0.16.4`.
+    expect(updateHintText({ installed: '0.16.3', version: 'v0.16.4', urls: [], manual: true }))
+      .toBe("new v0.16.4 (now 0.16.3) - run '/upgrade'")
+    expect(updateNoticeLines({ installed: '0.16.3', version: 'v0.16.4', urls: [] })[0])
+      .toBe('qialike 0.16.4 is available (you have 0.16.3) — download it and replace the file by hand:')
   })
 
   test('a single configured source yields one line, and no source yields none', () => {

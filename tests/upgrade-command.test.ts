@@ -24,7 +24,8 @@ import { describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runUpgrade, scheduleAutoCheck, updateNotice, UPGRADE_HELP } from '../apps/tui-bin/src/upgrade-command.ts'
+import { runUpgrade, scheduleAutoCheck, updateNotice, updateOfferFrom, UPGRADE_HELP } from '../apps/tui-bin/src/upgrade-command.ts'
+import { updateHintText } from '../packages/qialike-app/src/update-hint.ts'
 import type { Runner } from '../packages/qialike-app/src/self-update.ts'
 import {
   DEFAULT_RELEASES_URL,
@@ -113,11 +114,11 @@ describe('the automatic check spawns the launcher mode and relays its report', (
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
 
-    // `relation: minor` + `canSelfInstall: false` is the MANUAL case: the user runs
-    // `qialike upgrade` themselves, so the hint names the command rather than progress.
-    // `canSelfInstall: false` is a hand-placed copy: it can only be replaced by
-    // downloading, so `downloadOnly` marks it for the original wording.
-    expect(hinted).toEqual([{ installed: '0.6.0', version: '9.9.9', urls: [url], phase: 'manual', manual: true, downloadOnly: true }])
+    // `relation: minor` + `canSelfInstall: false` is the MANUAL case: the user acts on
+    // it themselves, so the hint asks for `/upgrade` rather than reporting progress.
+    // The offer no longer carries a `downloadOnly` flag — `/upgrade` is the right
+    // instruction for a hand-placed copy too, because that is where the links are.
+    expect(hinted).toEqual([{ installed: '0.6.0', version: '9.9.9', urls: [url], phase: 'manual', manual: true }])
     expect(notified).toEqual([])
   })
 
@@ -185,7 +186,7 @@ describe('the automatic check spawns the launcher mode and relays its report', (
     }
 
     expect(hinted).toHaveLength(1)
-    expect(hinted[0]).toMatchObject({ installed: '0.6.0', version: '9.9.9', manual: true, phase: 'manual', downloadOnly: true })
+    expect(hinted[0]).toMatchObject({ installed: '0.6.0', version: '9.9.9', manual: true, phase: 'manual' })
     // `notify` stays silent: announcing the same release twice is what this avoids
     // (that was already the rule for Windows).
     expect(notified).toEqual([])
@@ -210,6 +211,55 @@ describe('the automatic check spawns the launcher mode and relays its report', (
     }
     expect(notified).toHaveLength(1)
     expect(notified[0]).toContain('download it and replace the file by hand')
+  })
+
+  test('a FAILED automatic install is hinted as failed, and names the release', () => {
+    // The reported bug: `--auto` decided to install 0.16.4, the install failed (in that
+    // report, the npm payload check), and the relay rendered
+    // `newer qialike v0.16.3 (you have 0.16.3) - run 'qialike upgrade'` — both numbers
+    // the installed one, no mention of 0.16.4, and "newer" about a build that is not.
+    // Asserted on the pure mapping rather than through a spawned child, so the
+    // wording's inputs are pinned on every platform (the spawn tests below need a
+    // POSIX shell script).
+    const offer = updateOfferFrom({
+      decision: 'install',
+      installed: '0.16.3',
+      newest: '0.16.4',
+      relation: 'patch',
+      canSelfInstall: true,
+      downloads: [],
+      ok: false,
+    })
+    expect(offer).toEqual({ installed: '0.16.3', version: '0.16.4', urls: [], phase: 'failed', manual: true })
+    // …and the line the user reads off it is not self-contradictory.
+    const shown = updateHintText(offer as never)
+    expect(shown).toBe("update to v0.16.4 failed (now 0.16.3) - run '/upgrade'")
+    expect(shown).not.toContain('newer')
+  })
+
+  test('a landed install still says restart, and never names a version it did not install', () => {
+    const offer = updateOfferFrom({
+      decision: 'install',
+      installed: '0.16.3',
+      newest: '0.16.4',
+      relation: 'patch',
+      canSelfInstall: true,
+      downloads: [],
+      ok: true,
+    })
+    expect(offer).toMatchObject({ phase: 'installed', version: '0.16.4' })
+    expect(updateHintText(offer as never)).toBe('Updated, please restart qialike')
+  })
+
+  test('only a newer release becomes a hint at all', () => {
+    // The startup relay must not paint a line for `up-to-date` / `skip` / `unknown`:
+    // undefined means "relay the child's own notice instead".
+    const base = { installed: '0.16.3', newest: '0.16.4', relation: 'patch' as const, canSelfInstall: true, downloads: [] }
+    expect(updateOfferFrom({ ...base, decision: 'up-to-date' })).toBeUndefined()
+    expect(updateOfferFrom({ ...base, decision: 'skip', reason: 'disabled' })).toBeUndefined()
+    expect(updateOfferFrom({ ...base, decision: 'unknown', reason: 'no-source' })).toBeUndefined()
+    expect(updateOfferFrom({ ...base, decision: 'check' })).toBeUndefined()
+    expect(updateOfferFrom({ ...base, decision: 'notify', newest: null, relation: null })).toBeUndefined()
   })
 
   test('a disabled check spawns nothing at all', async () => {

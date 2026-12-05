@@ -104,6 +104,20 @@ describe('the gate matrix', () => {
     expect(decideUpdate(input({ latest: '0.6.0' }))).toEqual({ kind: 'up-to-date' })
   })
 
+  test('a `v`-prefixed tag for the version already installed is CURRENT, not a patch', () => {
+    // The reported notice `newer qialike v0.16.3 (you have 0.16.3)` had two causes; this
+    // is the general one. A release host reports its tag verbatim and GitHub's are
+    // `v0.16.3`, so string equality missed, `compareVersions` was only consulted for
+    // "older", and classification called the installed version a patch — the policy
+    // then announced it as an update while `--check`, which compares numerically, said
+    // "up to date". Both spellings must land on the same answer.
+    expect(decideUpdate(input({ installed: '0.16.3', latest: 'v0.16.3' }))).toEqual({ kind: 'up-to-date' })
+    expect(decideUpdate(input({ installed: 'v0.16.3', latest: '0.16.3' }))).toEqual({ kind: 'up-to-date' })
+    // …and a genuinely newer v-prefixed tag still installs, so the fix cannot silence
+    // the update path.
+    expect(decideUpdate(input({ installed: '0.16.3', latest: 'v0.16.4' }))).toEqual({ kind: 'install', version: 'v0.16.4' })
+  })
+
   test('a LAGGING source that reports an older tag must never be installed', () => {
     // The realistic shape of this: the user is on 0.6.1, GitHub is unreachable, and
     // the gitcode mirror has only caught up to 0.6.0. `getReleaseType` compares just
@@ -161,6 +175,30 @@ describe('the gate matrix', () => {
     // ...and `auto: "notify"` is not where the platform gate lives: a POSIX copy
     // asked for notify-only still never installs either.
     expect(decideUpdate(input({ auto: 'notify' }))).toEqual({ kind: 'notify', version: '0.6.1' })
+  })
+
+  test('the two rules the user asked for: a patch installs itself, a minor move does not', () => {
+    // Stated as the two versions that actually happened, so this cannot drift into a
+    // policy nobody recognises: 0.16.3 -> 0.16.4 is a patch and must be automatic on
+    // every layout that CAN replace itself — which includes the npm copy on Windows,
+    // the one channel that serves that platform.
+    for (const method of ['npm', 'curl'] as const) {
+      expect(decideUpdate(input({ installed: '0.16.3', latest: '0.16.4', method, platform: 'unix' })))
+        .toEqual({ kind: 'install', version: '0.16.4' })
+    }
+    expect(decideUpdate(input({ installed: '0.16.3', latest: '0.16.4', method: 'npm', platform: 'windows' })))
+      .toEqual({ kind: 'install', version: '0.16.4' })
+    // 0.16.3 -> 0.17.0 moves the minor, and that one is the user's call on every
+    // layout — the updater never jumps it silently.
+    for (const method of ['npm', 'curl'] as const) {
+      for (const platform of ['unix', 'windows'] as const) {
+        expect(decideUpdate(input({ installed: '0.16.3', latest: '0.17.0', method, platform })))
+          .toEqual({ kind: 'notify', version: '0.17.0' })
+      }
+    }
+    // A major move reads the same way as a minor one.
+    expect(decideUpdate(input({ installed: '0.16.3', latest: '1.0.0', method: 'npm', platform: 'windows' })))
+      .toEqual({ kind: 'notify', version: '1.0.0' })
   })
 
   test('every platform maps onto the two families the policy distinguishes', () => {

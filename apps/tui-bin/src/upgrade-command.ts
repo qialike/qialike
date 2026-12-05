@@ -34,6 +34,7 @@
 import { spawn } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
 import {
+  bareVersion,
   buildMode,
   canSelfInstall,
   compareVersions,
@@ -56,7 +57,7 @@ import {
   type Runner,
   upgrade,
 } from '@qialike/qialike-app/src/self-update.ts'
-import { parseUpdateReport } from '@qialike/qialike-app/src/update-hint.ts'
+import { parseUpdateReport, type UpdateOffer, type UpdateReport } from '@qialike/qialike-app/src/update-hint.ts'
 
 /** What `qialike upgrade --help` explains. */
 export const UPGRADE_HELP = `qialike upgrade — replace the installed binary with a newer release
@@ -135,7 +136,10 @@ export function updateNotice(input: {
   canSelfInstall: boolean
   urls: readonly string[]
 }): string[] {
-  const lead = `qialike ${input.version} is available (you have ${input.installed})`
+  // `bareVersion`, because a GitHub tag arrives as `v0.16.3` while the installed
+  // version has no prefix: the pair reads as two different numbering schemes
+  // otherwise, which is the same confusion the status-line hint had.
+  const lead = `qialike ${bareVersion(input.version)} is available (you have ${bareVersion(input.installed)})`
   if (input.canSelfInstall) return [`${lead} — run 'qialike upgrade'`]
   return [`${lead} — download it and replace the file by hand:`, ...input.urls.map((url) => `  ${url}`)]
 }
@@ -322,7 +326,13 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
       report('install', { version: decision.version, ok: false, reason: 'no-source' })
       return 0
     }
-    io.out(`automatic update failed: ${result.error ?? 'unknown error'} — run 'qialike upgrade' to retry`)
+    // The failure text can be several lines (the npm route explains where it looked
+    // and what to run), so only the FIRST line takes the "automatic update failed"
+    // prefix; the rest keep their own indentation. Joining them into one `io.out`
+    // would push the reader's command and the explanation onto one wrapped line.
+    const [lead, ...detail] = (result.error ?? 'unknown error').split('\n')
+    io.out(`automatic update failed: ${lead ?? 'unknown error'} — run 'qialike upgrade' to retry`)
+    for (const line of detail) io.out(line)
     report('install', { version: decision.version, ok: false })
     return 0
   }
@@ -429,7 +439,11 @@ export function runUpgrade(argv: readonly string[], io: UpgradeIo): number {
       io.err(`qialike: no release source is reachable — keeping qialike ${io.installed}`)
       return 1
     }
-    io.err(`qialike: ${result.error ?? 'upgrade failed'}`)
+    // Same multi-line shape as the automatic path: the prefix belongs to the first
+    // line only, and the indented detail is printed as written.
+    const [lead, ...detail] = (result.error ?? 'upgrade failed').split('\n')
+    io.err(`qialike: ${lead ?? 'upgrade failed'}`)
+    for (const line of detail) io.err(line)
     return 1
   }
   io.out(`updated to qialike ${result.version ?? target} — restart to use it`)
@@ -453,6 +467,54 @@ export interface AutoCheckOptions {
   /** Delay before the check; opencode waits 1s so startup is never held back. */
   delayMs?: number
   env?: NodeJS.ProcessEnv
+}
+
+/**
+ * The status-line offer a child's report turns into, or undefined for "say nothing".
+ *
+ * PURE, and separated from the spawn for that reason: this is where the wording's
+ * INPUTS are decided, and the two wrong answers it used to give were both here rather
+ * than in the text (`update-hint.ts` renders what this returns).
+ *
+ *   - `notify`: a release exists and the updater is not going to install it — a
+ *     minor/major bump (the user asks for those to be manual), an explicit
+ *     `auto: "notify"`, or a copy that cannot replace itself. All of them answer to
+ *     `/upgrade` in the TUI, which installs where it can and prints the links where
+ *     it cannot, so one `manual` flag covers them.
+ *   - `install`: `--auto` already tried. `ok` splits it in two: a landed install
+ *     leaves the RUNNING process on the old build (so the hint says "restart"), while
+ *     a FAILED one landed nothing at all — and the version that then matters is the
+ *     release that exists (`newest`), not the one still running. Handing back
+ *     `installed` for both is what produced
+ *     `newer qialike v0.16.3 (you have 0.16.3) - run 'qialike upgrade'`.
+ *   - anything else (`check` / `skip` / `up-to-date` / `unknown`, or a report with no
+ *     `newest`) is not news: undefined, so the caller relays the child's own lines.
+ * @param report - the parsed `--auto --json` line.
+ * @returns the offer for the status line, or undefined when there is nothing to paint.
+ */
+export function updateOfferFrom(report: UpdateReport): UpdateOffer | undefined {
+  if (report.newest === null) return undefined
+  if (report.decision === 'notify') {
+    const manual = report.canSelfInstall !== true || report.relation !== 'patch'
+    return {
+      installed: report.installed,
+      version: report.newest,
+      urls: report.downloads,
+      phase: manual ? 'manual' : 'installing',
+      manual,
+    }
+  }
+  if (report.decision === 'install') {
+    const landed = report.ok === true
+    return {
+      installed: report.installed,
+      version: report.newest,
+      urls: [],
+      phase: landed ? 'installed' : 'failed',
+      manual: !landed,
+    }
+  }
+  return undefined
 }
 
 /**
@@ -504,55 +566,17 @@ export function scheduleAutoCheck(options: AutoCheckOptions): void {
       // The report is the last line; everything before it is the human notice.
       const notice = report === undefined ? lines : lines.slice(0, -1)
 
-        // `onUpdate` carries the STATUS LINE, and every platform needs it — not just
-        // Windows. `tui.notify()` writes a status row into the TRANSCRIPT, and the hero
-        // screen has no transcript: on Linux/macOS a check that found a newer release
-        // therefore said nothing to someone sitting on the hero, and nothing in the
-        // docked status bar for someone in a session (both measured).
-        //
-        // The wording differs by whether this copy can finish the job itself, which is
-        // exactly `canSelfInstall`: a patch on a layout the updater owns installs itself,
-        // while a minor/major bump (or a copy nobody's package manager owns) needs
-        // `qialike upgrade` from the user.
-        if (options.onUpdate !== undefined && report !== undefined && report.newest !== null) {
-          if (report.decision === 'notify') {
-            // `relation` is what the launcher already computed from the same two
-            // versions; `canSelfInstall` answers "may this copy replace itself at all".
-            // Both must hold for the silent path — a patch on an npm copy is installed
-            // by npm, a patch on a hand-placed binary is not.
-            const manual = report.canSelfInstall !== true || report.relation !== 'patch'
-            // TWO different manuals, and they need different words. A copy the updater
-            // cannot touch (`canSelfInstall: false` — Windows hand-placed, or an
-            // unmanaged layout anywhere) can only be replaced by downloading the
-            // release; `qialike upgrade` would run the shell installer, which on
-            // Windows is bash and does not exist. An npm copy CAN run the command
-            // (npm is its own updater) — it is only a minor/major bump that makes it
-            // the user's call. Telling the first group to run a command that cannot
-            // work is the kind of help that costs more time than silence.
-            options.onUpdate({
-              installed: report.installed,
-              version: report.newest,
-              urls: report.downloads,
-              phase: manual ? 'manual' : 'installing',
-              manual,
-              downloadOnly: manual && report.canSelfInstall !== true,
-            })
-            return
-          }
-          if (report.decision === 'install') {
-            // `--auto` already ran the install; its report says how it went. Either way
-            // the running process is still the OLD build, so the hint stays up until the
-            // user restarts.
-            options.onUpdate({
-              installed: report.installed,
-              version: report.installed,
-              urls: [],
-              phase: report.ok === true ? 'installed' : 'manual',
-              manual: report.ok !== true,
-            })
-            return
-          }
-        }
+      // `onUpdate` carries the STATUS LINE, and every platform needs it — not just
+      // Windows. `tui.notify()` writes a status row into the TRANSCRIPT, and the hero
+      // screen has no transcript: on Linux/macOS a check that found a newer release
+      // therefore said nothing to someone sitting on the hero, and nothing in the
+      // docked status bar for someone in a session (both measured). When there is
+      // nothing to paint, the child's own notice is relayed instead.
+      const offer = report === undefined ? undefined : updateOfferFrom(report)
+      if (options.onUpdate !== undefined && offer !== undefined) {
+        options.onUpdate(offer)
+        return
+      }
       for (const line of notice) options.notify(line)
     })
   }, options.delayMs ?? 1000)

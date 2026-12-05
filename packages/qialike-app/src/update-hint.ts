@@ -7,25 +7,25 @@
  *     prints (`apps/tui-bin/src/upgrade-command.ts`). The kernel and the launcher's
  *     startup relay both branch on it, and parsing the human text instead would be a
  *     contract nobody wrote down.
- *  2. compose the STATUS-LINE hint a Windows copy gets: this platform cannot install
- *     a release by itself, so the user has to fetch it, and the place they will
- *     actually look is the line already on screen — the hero's row under the card,
- *     or the docked status bar. No dialog: a takeover would interrupt whatever they
- *     were typing, and this is news, not a question.
- *  3. compose the transcript lines that carry the two download URLs, so the hint can
- *     stay short and the links are still there to copy.
+ *  2. compose the STATUS-LINE hint: what the user is told about a release they have to
+ *     act on, in the line already on screen — the hero's row under the card, or the
+ *     docked status bar. No dialog: a takeover would interrupt whatever they were
+ *     typing, and this is news, not a question.
+ *  3. compose the transcript lines that carry the download URLs, so the hint can stay
+ *     short and the links are still there to copy.
  *
- * For Windows copies NOBODY's package manager owns. Every caller gates on
- * `process.platform` first, so Linux/macOS keep the update flow they already had
- * (silent patch installs, and the `run 'qialike upgrade'` notice for the rest) — but
- * on Windows the platform is only half the gate: an npm copy is updated by npm
- * itself and must never be shown a download (`canSelfInstall` in `upgrade-policy.ts`),
- * so the hint and these URLs reach only a hand-placed or installer-managed copy.
- * Text here says "download it and replace the file by hand", which is true for
- * exactly that copy and for no other.
+ * ONE SENTENCE FOR EVERY COPY THAT NEEDS THE USER — `/upgrade` — because who owns the
+ * installation is not something a status line should have to guess: that command
+ * installs where it can (npm owns an npm copy, the shell installer owns `~/.dsh/bin`)
+ * and prints the download links where it cannot. The transcript lines still say
+ * "download it and replace the file by hand", which is true exactly for the copies
+ * that reach them: the ones no package manager owns (`canSelfInstall` in
+ * `upgrade-policy.ts`).
  *
  * @module @qialike/qialike-app/update-hint
  */
+
+import { bareVersion, compareVersions } from './upgrade-policy.ts'
 
 /**
  * What the launcher decided, and what a caller may do about it.
@@ -53,10 +53,13 @@ export interface UpdateReport {
   ok?: boolean
 }
 
-/** A release a person has to fetch by hand. */
+/** A newer release, and how far the updater got with it. */
 export interface UpdateOffer {
+  /** The version this process runs, i.e. what `qialike --version` says. */
   installed: string
+  /** The release on offer, possibly `v`-prefixed (a release host's tag is). */
   version: string
+  /** Download links, for the transcript notices — never for the status line. */
   urls: readonly string[]
   /**
    * How far along the update is, which is what the hint line reports.
@@ -64,24 +67,14 @@ export interface UpdateOffer {
    * `available` — a newer release exists and this copy will install it by itself
    * (a patch on a layout the updater owns); `installing` — that install is running;
    * `installed` — it finished and the running process is still the OLD build until
-   * it restarts; `manual` — the release cannot be installed by the updater (a
-   * minor/major bump, or a copy nobody's package manager owns), so the user runs
-   * `qialike upgrade` themselves.
+   * it restarts; `failed` — it was attempted and did not land, so the release is
+   * still waiting and only the user can finish it; `manual` — the release cannot be
+   * installed by the updater (a minor/major bump, or a copy nobody's package manager
+   * owns), so the user runs `/upgrade` themselves.
    */
-  phase?: 'available' | 'installing' | 'installed' | 'manual'
-  /** True when the user has to run `qialike upgrade` (the `manual` wording). */
+  phase?: 'available' | 'installing' | 'installed' | 'failed' | 'manual'
+  /** True when the user has to run `/upgrade` (the `manual` wording). */
   manual?: boolean
-  /**
-   * True when the ONLY way forward is downloading the release — a copy the updater
-   * cannot replace (Windows hand-placed, or an unmanaged layout anywhere else).
-   *
-   * Distinct from {@link manual} on purpose: an npm copy on Windows is also "manual"
-   * for a minor/major bump, but `qialike upgrade` WORKS there (npm is its own
-   * updater). For a hand-placed copy it does not: the command runs the shell
-   * installer, and Windows has no bash. Those two groups need different sentences,
-   * and the download links are what the first group actually needs.
-   */
-  downloadOnly?: boolean
 }
 
 const RELATIONS = ['up-to-date', 'older', 'patch', 'minor', 'major'] as const
@@ -153,29 +146,43 @@ export function isNewerAvailable(report: UpdateReport): boolean {
 /**
  * The one-line hint shown while a newer release is waiting.
  *
- * Kept short on purpose: it is painted in the hero's row under the card and at the RIGHT
- * of the docked status bar, both of which truncate, so the LEADING part has to be the
- * fact ("a newer release exists") and the tail the way to act on it. The installed
- * version is deliberately not named — the user asked for this wording, and the line has
- * to survive a narrow terminal — and the URLs are NOT here: two 85-character links
- * cannot fit a status line, so `/upgrade` puts them in the transcript instead (see
- * {@link updateNoticeLines}).
+ * SHAPE, fixed by the user (2026-12-05): `new v<release> (now <installed>) - <action>`.
+ * Kept short on purpose — it is painted in the hero's row under the card and at the
+ * RIGHT of the docked status bar, both of which truncate — so the leading part is the
+ * fact ("a newer release exists") and the tail the way to act on it. The URLs are NOT
+ * here: two 85-character links cannot fit a status line, so `/upgrade` puts them in
+ * the transcript instead (see {@link updateNoticeLines}).
+ *
+ * ONE ACTION WORD FOR EVERY COPY THAT NEEDS THE USER, `/upgrade`. It used to split on
+ * whether the updater could replace the copy at all — `run 'qialike upgrade'` for an
+ * npm layout, "Update available: … - /upgrade for links" for a hand-placed one — and
+ * that split is now the TUI's job to answer, not the hint's to guess: `/upgrade`
+ * installs where it can and prints the links where it cannot. Naming the slash command
+ * also cannot be wrong about bash, which the CLI form was on Windows.
  */
 export function updateHintText(offer: UpdateOffer): string {
   if (offer.phase === 'installed') return 'Updated, please restart qialike'
-  if (offer.phase === 'installing') return `newer qialike v${offer.version} (you have ${offer.installed}) - updating`
-  // A copy that can only be replaced by hand keeps its original wording, which points
-  // at `/upgrade` for the download LINKS. `run 'qialike upgrade'` would be wrong here:
-  // that command runs the shell installer, and on Windows there is no bash to run it.
-  if (offer.downloadOnly === true) return `Update available: ${offer.version} - /upgrade for links`
+  // Both numbers WITHOUT a `v`: a release host's tag arrives as `v0.16.3` and the
+  // template writes its own `v`, so the raw tag used to render `vv0.16.3`.
+  const version = bareVersion(offer.version)
+  const now = bareVersion(offer.installed)
+  // NEVER CALL THE INSTALLED BUILD NEWER THAN ITSELF. An offer whose version is not
+  // past the installed one has nothing to announce, and rendering it is how the line
+  // `newer qialike v0.16.3 (you have 0.16.3)` reached a user: it says an update
+  // exists and, in the same breath, that the update is the build in front of them.
+  // Empty means "nothing to say"; `noteUpdate` clears the line for it.
+  if (compareVersions(version, now) <= 0) return ''
+  if (offer.phase === 'installing') return `new v${version} (now ${now}) - updating`
+  // An install that was ATTEMPTED and did not land. `<release> failed` rather than
+  // `new …`, because the news is not that a release exists (it did before) but that
+  // the automatic path will not deliver it — and `/upgrade` is the way past that.
+  if (offer.phase === 'failed') return `update to v${version} failed (now ${now}) - run '/upgrade'`
   // BOTH numbers. This line is a snapshot taken once at startup, and it keeps being
-  // shown after the release it announced has moved on. With only the offered version
-  // on it, a session started while 0.16.1 was newest says `newer qialike v0.16.1`
-  // while `qialike --version` also says 0.16.1 — the line looks like it contradicts
-  // itself and the user cannot tell which number is which. Naming the installed one
-  // makes the pair self-evident instead of inviting doubt about the notice.
-  if (offer.manual) return `newer qialike v${offer.version} (you have ${offer.installed}) - run 'qialike upgrade'`
-  return `newer qialike v${offer.version} (you have ${offer.installed}) - updating`
+  // shown after the release it announced has moved on, so a line carrying only the
+  // offered version looks like it contradicts `qialike --version`. The pair makes the
+  // sentence self-evident instead of inviting doubt about the notice.
+  if (offer.manual) return `new v${version} (now ${now}) - run '/upgrade'`
+  return `new v${version} (now ${now}) - updating`
 }
 
 /**
@@ -187,7 +194,7 @@ export function updateHintText(offer: UpdateOffer): string {
  */
 export function updateNoticeLines(offer: UpdateOffer): string[] {
   return [
-    `qialike ${offer.version} is available (you have ${offer.installed}) — download it and replace the file by hand:`,
+    `qialike ${bareVersion(offer.version)} is available (you have ${offer.installed}) — download it and replace the file by hand:`,
     ...offer.urls,
   ]
 }

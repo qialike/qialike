@@ -1124,6 +1124,11 @@ export class Store {
    */
   noteUpdate(offer: UpdateOffer): void {
     const hint = updateHintText(offer)
+    // '' is the composer's way of saying "nothing to announce" — an offer whose
+    // version is not past the installed one (see `updateHintText`). Rendering it would
+    // leave an empty row where a claim used to be, so it takes the same path a
+    // retracted hint does.
+    if (hint === '') { this.clearUpdateHint(); return }
     if (this._updateHint === hint) return
     this._updateHint = hint
     this.notify()

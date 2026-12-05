@@ -170,6 +170,18 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
+ * A version as it should be SHOWN: no leading `v`.
+ *
+ * A release host reports its tag verbatim, and GitHub's tags are `v0.16.3` while the
+ * binary reports `0.16.3`. Every message that puts the release beside the installed
+ * version therefore has to strip it, or the two look like different versions — and a
+ * template that already writes `v` in front of it prints `vv0.16.3`.
+ */
+export function bareVersion(version: string): string {
+  return version.trim().replace(/^[vV]/, '')
+}
+
+/**
  * Classify a release the way opencode does: compare major, then minor, and treat
  * everything else (including a bare pre-release suffix) as a patch.
  *
@@ -192,7 +204,8 @@ export function getReleaseType(current: string, latest: string): ReleaseType {
  *  - the two hard stops come first (an explicit off switch, then a dev build);
  *  - `alwaysNotify` is honoured before anything else can silence it, because the
  *    user asked for it by name;
- *  - an already-current version short-circuits before classification;
+ *  - an already-current version short-circuits before classification — compared
+ *    numerically, so `v0.16.3` against `0.16.3` is "current", not "a patch";
  *  - the notify branch is checked BEFORE the install gates (as in opencode), so an
  *    install the updater cannot manage is still *announced* when the release is not
  *    a patch — silence there would hide a minor or major upgrade from exactly the
@@ -208,7 +221,13 @@ export function decideUpdate(input: PolicyInput): UpdateDecision {
   if (input.auto === false || input.disabled) return { kind: 'skip', reason: 'disabled' }
   if (input.buildMode === 'dev') return { kind: 'skip', reason: 'dev-build' }
   if (input.alwaysNotify) return { kind: 'notify', version: input.latest }
-  if (input.installed === input.latest) return { kind: 'up-to-date' }
+  // NUMERIC, not string equality. A release host reports its tag verbatim and
+  // GitHub's are `v0.16.3`, while the binary reports `0.16.3`: comparing the raw
+  // strings called those different, fell through to the classification below, and
+  // classified the version already installed as a patch — "announce 0.16.3, you have
+  // 0.16.3". `compareVersions` tolerates the prefix, so it is the same question asked
+  // correctly, and it is the one `--check` already used to say "up to date".
+  if (compareVersions(input.latest, input.installed) === 0) return { kind: 'up-to-date' }
   // A LAGGING SOURCE also lands here, and must not be acted on: when the primary
   // release host is unreachable the newest tag comes from a mirror that may not
   // have caught up, so "newest" can be OLDER than what is installed. Installing it

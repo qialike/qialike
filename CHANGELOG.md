@@ -10,6 +10,17 @@ at most one clause of why or what it costs. Detail belongs elsewhere: the reason
 and reproduction steps go in the release log (maintained privately, outside this repository),
 which this file is a summary of, not a substitute for.
 
+## [0.16.5] - 2026-12-05
+
+### Fixed
+
+- **`qialike upgrade` finds the npm payload where npm actually puts it** — a global install keeps the platform package nested inside `@qialike/cli`, so the post-install check looked one directory too high and called a 130 MB release "missing"; installed by hand once (`npm i -g @qialike/cli@0.16.5`) because 0.16.3 and 0.16.4 carry that check themselves.
+- **A missing-payload failure names both paths it looked in and the one command to run** — it used to name a single path npm never writes, with nothing to try next.
+- **The update hint asks for `/upgrade` in one shape: `new v0.17.0 (now 0.16.3) - run '/upgrade'`** — one sentence for every copy that needs the user, because `/upgrade` installs where it can and prints the links where it cannot.
+- **A patch (0.16.3 → 0.16.4) installs itself; only a minor or major move (0.16.3 → 0.17.0) asks the user** — that was already the policy, but a failed patch install was what reached the user as "run upgrade", so the two cases read the same.
+- **The update hint says an automatic install failed instead of calling your own version newer** — `newer qialike v0.16.3 (you have 0.16.3)` came from handing the installed version back as the offered one, and now names the release that exists: `update to v0.16.4 failed (now 0.16.3) - run '/upgrade'`.
+- **A `v`-prefixed release tag is no longer a different version from the one installed** — string equality missed `v0.16.3` vs `0.16.3` and classified the build already running as a patch, so the automatic check announced it while `--check` said "up to date".
+
 ## [0.16.4] - 2026-12-04
 
 ### Added

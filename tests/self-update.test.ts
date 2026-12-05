@@ -179,9 +179,21 @@ describe('updating through npm', () => {
 })
 
 describe('staging an npm install for the next launch', () => {
-  const STAGE = '/home/u/.dsh/npm-stage'
-  const STAGED_ROOT = `${STAGE}/lib/node_modules`
-  const LIVE_ROOT = '/usr/local/lib/node_modules'
+  // Built with `join` rather than written with `/`, because the code under test
+  // derives the staging prefix that way: a literal `${HOME}/.dsh/npm-stage` matches
+  // the runner's key on POSIX and misses on Windows, which turns every test here
+  // into "could not report both roots" on a Windows checkout.
+  const HOME = '/home/u'
+  const STAGE = join(HOME, '.dsh', 'npm-stage')
+  const STAGED_ROOT = join(STAGE, 'lib', 'node_modules')
+  const LIVE_ROOT = join('/usr/local/lib', 'node_modules')
+  /**
+   * Where `npm install -g` actually puts the payload: NESTED inside the parent
+   * package, not hoisted beside it. This is the layout 0.16.4 was reported against.
+   */
+  const STAGED_NESTED = join(STAGED_ROOT, '@qialike', 'cli', 'node_modules')
+  const LIVE_NESTED = join(LIVE_ROOT, '@qialike', 'cli', 'node_modules')
+  const PAYLOAD = join('@qialike', 'cli-win32-x64', 'qialike.exe')
 
   function stager(overrides: Record<string, { status: number; stdout?: string; stderr?: string }> = {}) {
     const calls: { cmd: string; args: readonly string[] }[] = []
@@ -230,11 +242,70 @@ describe('staging an npm install for the next launch', () => {
     })
     expect(written).toHaveLength(1)
     expect(written[0]?.path).toBe(join('/home/u', '.dsh', 'npm-pending.json'))
+    // The NESTED spelling, because that is what `require.resolve` in the launcher
+    // picks — and a marker that named the hoisted path while the launcher spawned
+    // the nested one is how a working tree got called corrupt.
     expect(JSON.parse(written[0]?.text ?? '{}')).toEqual({
       version: '0.16.3',
-      from: join(STAGED_ROOT, '@qialike', 'cli-win32-x64', 'qialike.exe'),
-      to: join(LIVE_ROOT, '@qialike', 'cli-win32-x64', 'qialike.exe'),
+      from: join(STAGED_NESTED, '@qialike', 'cli-win32-x64', 'qialike.exe'),
+      to: join(LIVE_NESTED, '@qialike', 'cli-win32-x64', 'qialike.exe'),
     })
+  })
+
+  test('the layout npm actually produces is staged, not reported as missing', () => {
+    // THE 0.16.3 -> 0.16.4 FAILURE. `npm install -g` keeps a global package's tree
+    // inside the package, so the payload lands at
+    // `<prefix>/@qialike/cli/node_modules/@qialike/cli-<platform>-<arch>/qialike.exe`.
+    // Checking only `<prefix>/@qialike/…` answered "is missing" with 141 MB of 0.16.4
+    // sitting exactly where the launcher looks for it.
+    const { run } = stager(roots())
+    const written: string[] = []
+    const nested = join(STAGED_NESTED, '@qialike', 'cli-win32-x64', 'qialike.exe')
+    const result = stageViaNpm('0.16.4', {
+      run,
+      home: '/home/u',
+      platform: 'win32',
+      arch: 'x64',
+      exists: (path) => path === nested,
+      writeFile: (_path, text) => written.push(text),
+    })
+    expect(result).toEqual({ ok: true, version: '0.16.4', staged: true })
+    expect(JSON.parse(written[0] ?? '{}')).toMatchObject({ version: '0.16.4', from: nested })
+  })
+
+  test('a hoisted payload is still accepted', () => {
+    // The other legitimate layout: `npm i -g @qialike/cli-win32-x64` (the explicit
+    // repair) puts the platform package at the top level, and pnpm/yarn hoist. This
+    // must stay a success, or the fix would trade one false miss for another.
+    const { run } = stager(roots())
+    const hoisted = join(STAGED_ROOT, '@qialike', 'cli-win32-x64', 'qialike.exe')
+    const result = stageViaNpm('0.16.4', {
+      run,
+      home: '/home/u',
+      platform: 'win32',
+      arch: 'x64',
+      exists: (path) => path === hoisted,
+      writeFile: () => {},
+    })
+    expect(result).toEqual({ ok: true, version: '0.16.4', staged: true })
+  })
+
+  test('a stale hoisted copy does not shadow the nested payload the launcher runs', () => {
+    // Both spellings present is the state a repair leaves behind, and the hoisted
+    // one can be a version nobody spawns. Nested is asked first because that is
+    // `require.resolve`'s order — probing the stale file kept reporting a staged
+    // update as applied.
+    const { run } = stager(roots())
+    const from: string[] = []
+    stageViaNpm('0.16.4', {
+      run,
+      home: '/home/u',
+      platform: 'win32',
+      arch: 'x64',
+      exists: (path) => path.endsWith(PAYLOAD) && (from.push(path), true),
+      writeFile: () => {},
+    })
+    expect(from[0]).toBe(join(STAGED_NESTED, '@qialike', 'cli-win32-x64', 'qialike.exe'))
   })
 
   test('an install npm refused is reported with its own words', () => {
@@ -260,6 +331,11 @@ describe('staging an npm install for the next launch', () => {
     })
     expect(result.ok).toBe(false)
     expect(result.error).toContain('is missing')
+    // The message has to name where the payload was looked for, or it sends the user
+    // to a path npm never writes — and it has to name one thing they can run.
+    expect(result.error).toContain(join(STAGED_NESTED, '@qialike', 'cli-win32-x64', 'qialike.exe'))
+    expect(result.error).toContain(join(STAGED_ROOT, '@qialike', 'cli-win32-x64', 'qialike.exe'))
+    expect(result.error).toContain(`npm install -g --prefix "${STAGE}" @qialike/cli-win32-x64@0.16.3`)
     expect(written).toEqual([])
   })
 
@@ -340,7 +416,25 @@ describe('where the npm payload is looked for', () => {
       },
     })
     expect(present).toBe(true)
-    expect(seen).toEqual([join('/usr/local/lib/node_modules', '@qialike', 'cli-win32-x64', 'qialike.exe')])
+    // Nested first, because that is where `npm install -g` puts it and where the
+    // launcher's `require.resolve` finds it.
+    expect(seen[0]).toBe(join('/usr/local/lib/node_modules', '@qialike', 'cli', 'node_modules', '@qialike', 'cli-win32-x64', 'qialike.exe'))
+  })
+
+  test('a hoisted payload is found too, and a nested one it does not shadow', () => {
+    // Two layouts, one probe. A directly installed platform package (the old repair
+    // step) sits at the top level; that must read as present, and it must not be
+    // consulted before the nested copy the launcher actually spawns.
+    const hoisted = join('/usr/local/lib/node_modules', '@qialike', 'cli-win32-x64', 'qialike.exe')
+    const nested = join('/usr/local/lib/node_modules', '@qialike', 'cli', 'node_modules', '@qialike', 'cli-win32-x64', 'qialike.exe')
+    const probe = (present: string[]) => npmPayloadPresent(
+      fakeRunner({ 'npm root -g': { status: 0, stdout: '/usr/local/lib/node_modules\n' } }).run,
+      { platform: 'win32', arch: 'x64', exists: (path) => present.includes(path) },
+    )
+    expect(probe([hoisted])).toBe(true)
+    expect(probe([nested])).toBe(true)
+    // Neither layout on disk is still a definite miss — that is what arms the repair.
+    expect(probe([])).toBe(false)
   })
 
   test('a prefix npm cannot report is "unknown", not a miss', () => {

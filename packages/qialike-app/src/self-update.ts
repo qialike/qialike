@@ -783,6 +783,13 @@ export function payloadPackage(platform: NodeJS.Platform = process.platform, arc
  * (`lib/node_modules` on POSIX, `node_modules` on Windows) and a guessed path would
  * report a false miss — which is worse than not checking at all.
  *
+ * WHERE IT IS LOOKED FOR is {@link payloadCandidates}, not one hardcoded spelling:
+ * npm NESTS a global package's dependencies inside the package, so the payload of a
+ * normal `npm i -g @qialike/cli` sits at `<prefix>/@qialike/cli/node_modules/…` and
+ * a check against `<prefix>/@qialike/…` answers "missing" on a perfectly good
+ * install (that is exactly how 0.16.3 → 0.16.4 reported a staged payload that was
+ * sitting on disk).
+ *
  * THREE ANSWERS, NOT TWO. `undefined` means npm could not say where its global root
  * is, so this cannot tell a missing payload from an unreadable prefix. Callers keep
  * npm's own verdict in that case: turning "unverifiable" into "failed" would break
@@ -809,15 +816,16 @@ export function npmPayloadPresent(
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
   const exists = options.exists ?? existsSync
-  return exists(payloadBinary(prefix, platform, arch))
+  return firstExisting(payloadCandidates(prefix, platform, arch), exists) !== undefined
 }
 
 /**
- * The payload's absolute path inside a global prefix.
+ * The payload's path as the LAUNCHER resolves it, inside a global prefix.
  *
- * ONE SPELLING, so the presence probe and the staging path cannot disagree about
- * where the binary lives. A scoped package name is two directories
- * (`@qialike/cli-win32-x64`), which `join` splits on its own.
+ * `bin/qialike.js` does `require.resolve('@qialike/cli-<platform>-<arch>/package.json')`
+ * from the launcher's own directory, so Node walks `<prefix>/@qialike/cli/bin/node_modules`,
+ * then `<prefix>/@qialike/cli/node_modules` and only then `<prefix>/@qialike/…`. The
+ * first spelling below is where that lands for the layout npm actually produces.
  * @param prefix - a `npm root -g` answer.
  * @param platform - target platform.
  * @param arch - target architecture.
@@ -828,7 +836,53 @@ export function payloadBinary(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): string {
-  return join(prefix, payloadPackage(platform, arch), binaryName(platform))
+  return payloadCandidates(prefix, platform, arch)[0] as string
+}
+
+/**
+ * Every place the payload can legitimately sit under a global prefix, best first.
+ *
+ * TWO LAYOUTS, and the order is not cosmetic — it is the launcher's:
+ *
+ *   1. NESTED, `<prefix>/@qialike/cli/node_modules/@qialike/cli-win32-x64/qialike.exe`.
+ *      This is what `npm install -g` produces (npm keeps a global package's tree
+ *      inside the package), and `require.resolve` therefore picks it whenever it
+ *      exists.
+ *   2. HOISTED, `<prefix>/@qialike/cli-win32-x64/qialike.exe`. A directly installed
+ *      platform package (`npm i -g @qialike/cli-win32-x64`, which is how the old
+ *      repair step left one behind), a hoisting manager (pnpm/yarn), or a leftover
+ *      of an older layout. It can be a STALE file at a version nobody runs, which is
+ *      why nesting is asked first rather than merged.
+ *
+ * Existence, not version, is the question each caller asks; {@link npmPayloadPresent}
+ * documents why "present but stale" is left to the launcher's own resolution order
+ * instead of a version comparison here.
+ * @param prefix - a `npm root -g` answer.
+ * @param platform - target platform.
+ * @param arch - target architecture.
+ * @returns candidate paths for the executable, most authoritative first.
+ */
+export function payloadCandidates(
+  prefix: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string[] {
+  const payload = payloadPackage(platform, arch)
+  const binary = binaryName(platform)
+  return [
+    join(prefix, NPM_PACKAGE, 'node_modules', payload, binary),
+    join(prefix, payload, binary),
+  ]
+}
+
+/**
+ * The first candidate that is on disk.
+ * @param candidates - paths, most authoritative first.
+ * @param exists - filesystem probe.
+ * @returns the path found, or undefined when none is.
+ */
+function firstExisting(candidates: readonly string[], exists: (path: string) => boolean): string | undefined {
+  return candidates.find((candidate) => exists(candidate))
 }
 
 /**
@@ -968,7 +1022,11 @@ export interface PendingInstall {
  * needs neither elevation nor a background daemon.
  *
  * The prefix is asked of npm (`root -g --prefix`) rather than assumed, because the
- * layout is `lib/node_modules` on POSIX and `node_modules` on Windows.
+ * layout is `lib/node_modules` on POSIX and `node_modules` on Windows. The payload
+ * INSIDE that prefix is asked of {@link payloadCandidates}, for the reason recorded
+ * there: npm nests a global package's dependencies, so the `.exe` is one level
+ * deeper than `<prefix>/@qialike/…` and a check at that spelling reports "missing"
+ * on an install that is sitting on disk — the 0.16.3 → 0.16.4 failure.
  * @param target - the exact version to install, without a `v` prefix.
  * @param options - runner, env, home, platform/arch and filesystem overrides (tests).
  * @returns the staged result, or a failure naming what npm said.
@@ -1015,11 +1073,29 @@ export function stageViaNpm(
     }
   }
 
-  const from = payloadBinary(stagedPrefix, platform, arch)
-  const to = payloadBinary(livePrefix, platform, arch)
   const exists = options.exists ?? existsSync
-  if (!exists(from)) {
-    return { ok: false, error: `npm installed ${spec} into ${stage} but ${from} is missing` }
+  const from = firstExisting(payloadCandidates(stagedPrefix, platform, arch), exists)
+  // The live side is only advisory (the launcher resolves its own target), so it
+  // names the layout that is actually there, falling back to the nested one npm
+  // produces.
+  const to = firstExisting(payloadCandidates(livePrefix, platform, arch), exists)
+    ?? payloadBinary(livePrefix, platform, arch)
+  if (from === undefined) {
+    // The parent package installed and its binary did not, so the useful next step is
+    // the payload package on its own — the meta package is already proven installable,
+    // and re-running it would re-download 130 MB to ask the same question. Both
+    // spellings are printed because WHICH one npm would have written is the
+    // disagreement being reported; naming only one is what sent the 0.16.4 report to
+    // a directory npm never fills.
+    const looked = payloadCandidates(stagedPrefix, platform, arch)
+    return {
+      ok: false,
+      error: `npm installed ${spec} into ${stage} but the ${payloadPackage(platform, arch)} binary is missing`
+        + `\n  looked in: ${looked.join('\n             ')}`
+        + `\n  usually an interrupted download or optional dependencies switched off (--omit=optional, npm_config_optional=false)`
+        + `\n  install it on its own to see npm's own error:`
+        + `\n      npm install -g --prefix "${stage}" ${payloadPackage(platform, arch)}@${target}`,
+    }
   }
 
   // `~/.dsh` need not exist: an npm-only machine never ran the shell installer, and
