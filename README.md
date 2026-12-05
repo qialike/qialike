@@ -238,13 +238,19 @@ out loud: `sandbox_permissions` cannot help.
 
 Enforcement has two layers, and **both are needed** because each has a gap:
 
-| | File tools (`read`/`write`/`edit`/`glob`/`grep`/`delete`/`move`) | Processes a shell spawns |
-|---|---|---|
-| Linux (bubblewrap) | refused | kernel mask: unreadable, writes fail with `Read-only file system` |
-| macOS (Seatbelt) | refused | `(deny file-read* file-write*)` — reads and writes |
-| Linux (Landlock only) | refused | **not covered**: Landlock is an allow-list and cannot subtract from `/` |
-| Windows (ACL) | refused | **no mask at all**: `protectedRoots` reaches only the bwrap and Seatbelt builders, and the ACL runner never reads it — shell reads stay open, and a protected directory *inside* the workspace stays shell-writable |
-| any platform + `danger-full-access` | refused | **not covered**: the shell never enters the sandbox in that mode |
+| platform / mode | File tools | Shell command text | Processes a shell spawns |
+|---|---|---|---|
+| Linux + `workspace-write` | refused | refused | kernel mask: unreadable, writes fail with `Read-only file system` |
+| macOS + `workspace-write` | refused | refused | `(deny file-read* file-write*)` — reads and writes |
+| Linux (Landlock only) | refused | refused | **no mask**: Landlock is an allow-list and cannot subtract from `/` |
+| Windows (any mode) | refused | refused | **no mask**: the ACL runner constrains writes and never reads the protected list |
+| any platform + `danger-full-access` | refused | refused | **no mask**: the shell never enters the sandbox in that mode |
+
+The "shell command text" column is a **text heuristic, not a sandbox**. It catches the ordinary
+spellings (`Get-ChildItem E:\test`, `cat ~/test/x`, `cp -r ~/test .`) including `~`, `$HOME`,
+`%USERPROFILE%`, either separator and either case — but **not a path assembled at runtime**
+(`$p = 'E:\test'; Get-ChildItem $p` defeats it). It can also refuse a command that merely MENTIONS
+the path (`echo "E:\test" > log`), which is the deliberate fail-closed direction.
 
 Two more limits, recorded rather than papered over: recursive tools (`grep`/`glob`/`delete`) also
 refuse a **parent** path, because ripgrep would descend into the protected directory itself; and

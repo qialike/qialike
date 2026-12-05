@@ -34,6 +34,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path'
 import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 import { configPath, readSection, writeSection } from './config.ts'
+import { isShellTool } from './bash-policy.ts'
 
 /** One entry of `security.protected_paths` as the user typed it. */
 export interface ProtectedPathEntry {
@@ -246,6 +247,114 @@ export function protectedPathDecision(
 
 /** The default context: real canonicalization, no injected roots. */
 export const realGuardContext = (roots: readonly string[], cwd: string): GuardContext => ({ roots, cwd, canonicalize })
+
+// ── the shell fence ─────────────────────────────────────────────────────────
+
+/**
+ * Shell spellings of one protected root.
+ *
+ * A command names a path the way a PERSON would, not the way `path.resolve`
+ * would: `~` may be unexpanded, Windows accepts `/` as a separator, the drive
+ * letter may be either case, and `%USERPROFILE%` stands in for the home
+ * directory in PowerShell. All of those resolve to the same directory, so all of
+ * them are searched for. Backslash doubling (`"E:\\test"` inside a JSON-quoted
+ * argument) is handled by the caller's normalisation.
+ */
+function shellSpellings(root: string, home: string): string[] {
+  const out = new Set<string>([root])
+  const withForward = root.split('\\').join('/')
+  out.add(withForward)
+  // The separator is the ROOT's, not the host's: `sep` is `/` on Linux, and using
+  // it here made every Windows root look like it was not under a Windows home —
+  // `$env:USERPROFILE\\test` was never derived on CI, and the case silently
+  // passed only because no test asked for it.
+  const boundary = root.includes('\\') ? '\\' : '/'
+  if (home !== '' && (root === home || root.startsWith(home + boundary))) {
+    const tail = root.slice(home.length)
+    out.add(`~${tail}`)
+    out.add(`$HOME${tail}`)
+    out.add(`$env:USERPROFILE${tail}`)
+    out.add(`%USERPROFILE%${tail}`)
+    out.add(`$env:HOME${tail}`)
+  }
+  return [...out].filter((form) => form.trim().length > 1)
+}
+
+/** Boundarise a spelling, so `~/test` cannot match inside `~/test-notes`. */
+function spellingPattern(form: string): RegExp {
+  const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // The character AFTER the path decides membership: a separator, a quote, a
+  // whitespace, end-of-input, or a token that ends it. Letters/digits/`-`/`_`
+  // mean the command named a DIFFERENT path that merely starts with this one.
+  return new RegExp(`${escaped}(?![A-Za-z0-9_-])`, 'i')
+}
+
+/**
+ * Decide one SHELL execution against the protected-directory guard.
+ *
+ * WHY THIS EXISTS AT ALL. `danger-full-access` is defined as "no boundary": the
+ * bash/pwsh executor returns before `confine()`, so no kernel mask is installed
+ * and a spawned process reaches every path the user can. On Windows that is true
+ * in EVERY mode — the ACL runner constrains writes and leaves reads open, which
+ * the harness documents itself. The protected list would then be a promise kept
+ * only by the file tools, which is not what the user asked for.
+ *
+ * WHAT IT IS NOT. This is a TEXT heuristic, and it is reported as one. A command
+ * that assembles the path at runtime (`$p = 'E:\test'; Get-ChildItem $p`),
+ * reads it from a file, or reaches it through a variable defeats it completely.
+ * It is worth having because it is cheap, it fails CLOSED for the ordinary
+ * spellings (`Get-ChildItem E:\test`, `cat ~/test/key.txt`, `cp -r ~/test .`),
+ * and its denial names the limitation so neither the model nor the user mistakes
+ * it for a sandbox. The kernel mask remains the real boundary where one exists.
+ *
+ * `danger-full-access` is NOT exempt. The whole point of the user's report was
+ * that switching mode silently reopened the directory; the list is an ownership
+ * statement, and the mode is a file-effect knob for writes.
+ * @param exec - the tool execution under decision.
+ * @param roots - the protected roots, canonical.
+ * @param cwd - unused today (a relative path cannot name an absolute root), kept
+ *   so the signature matches `protectedPathDecision`'s context.
+ * @param home - the home directory, for the `~` / `$HOME` spellings.
+ * @returns the deny decision, or `undefined` when no protected spelling appears.
+ */
+export function protectedShellDecision(
+  exec: { readonly name?: unknown; readonly arguments?: unknown },
+  roots: readonly string[],
+  cwd: string,
+  home: string = homedir(),
+): PreToolDecision | undefined {
+  if (roots.length === 0) return undefined
+  if (!isShellTool(exec.name)) return undefined
+  const command = shellCommandOf(exec)
+  if (command === '') return undefined
+  // JSON-quoted arguments double every backslash (`"E:\\test"`); collapsing the
+  // doubling makes one set of spellings suffice for both shells.
+  const normalised = command.replace(/\\\\/g, '\\')
+  for (const root of roots) {
+    for (const form of shellSpellings(root, home)) {
+      if (!spellingPattern(form).test(normalised)) continue
+      return {
+        kind: 'deny',
+        reason: `refusing this ${String(exec.name)} command: it names ${JSON.stringify(form)}, which is inside ${JSON.stringify(root)} — a directory the user placed off limits with /security. This is a user ownership policy and no sandbox mode lifts it. NOTE: this is a text check on the command, NOT a sandbox — a command that builds the path at runtime (a variable, a loop, a file it reads) can still reach it, so do not try to route around it; ask the user to move the file somewhere allowed.`,
+      }
+    }
+  }
+  return undefined
+}
+
+/** The command string of a shell execution (`arguments.command`, or a bare string). */
+function shellCommandOf(exec: { readonly name?: unknown; readonly arguments?: unknown }): string {
+  const args = exec.arguments
+  if (typeof args === 'string') return args
+  if (typeof args === 'object' && args !== null) {
+    const command = (args as Record<string, unknown>).command
+    if (typeof command === 'string') return command
+    // `pwsh` accepts `script` in some presentations; both name the same text.
+    const script = (args as Record<string, unknown>).script
+    if (typeof script === 'string') return script
+  }
+  return ''
+}
 
 // ── the persisted list ──────────────────────────────────────────────────────
 

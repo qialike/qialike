@@ -695,7 +695,7 @@ export function boundaryLines(
   if (fullAccess && protectedCount > 0) {
     lines.push({
       emphasis: true,
-      text: 'Full access is on: shell commands run unconfined, so the model can still reach these directories with shell. The file tools stay blocked.',
+      text: 'Full access is on: no kernel mask is installed, so only the command-text check stands between a shell command and these directories — and that check cannot see a path assembled at runtime. The file tools stay blocked.',
     })
   }
   if (platform === 'win32') {
@@ -707,7 +707,7 @@ export function boundaryLines(
       // nothing else. The only write denial there is the ordinary
       // `workspace-write` fence, which does NOT cover a protected directory that
       // sits INSIDE the workspace.
-      text: 'Windows: there is no kernel mask for these directories — a shell command can still read them, and can also write them when they sit inside the workspace. The file tools block both, on every platform.',
+      text: 'Windows: there is no kernel mask for these directories. Reads and writes are refused by the file tools, and a shell command that NAMES one of them is refused too — but a command that builds the path at runtime is not caught, and a protected directory inside the workspace stays shell-writable.',
     })
   }
   if (lines.length === 0) {

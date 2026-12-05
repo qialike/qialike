@@ -472,7 +472,10 @@ describe('the footer', () => {
     const lines = boundaryLines(store('danger-full-access') as never, 1)
     const full = lines.find((line: { emphasis: boolean }) => line.emphasis)
     expect(full).toBeDefined()
-    expect(full?.text).toContain('unconfined')
+    // It must not say "unconfined and therefore reachable": the command-text check
+    // still stands, and the sentence says both what it does and what it cannot.
+    expect(full?.text).toContain('command-text check')
+    expect(full?.text).toContain('assembled at runtime')
     // The tool fence stays: the sentence must not read as "nothing is protected".
     expect(full?.text).toContain('file tools')
   })
@@ -497,17 +500,19 @@ describe('the footer', () => {
     expect(text).toContain('kernel mask')
   })
 
-  test('Windows claims NO mask — the ACL runner never reads the protected list', async () => {
-    // Pinned because an earlier revision of this footer said "the ACL mask blocks
-    // shell writes only", which implies a mask exists. It does not:
-    // `protectedRoots` reaches the bwrap and Seatbelt profile builders and nothing
-    // else. Over-claiming here is how a user comes to trust a boundary that was
-    // never installed.
+  test('Windows claims NO mask, and names the text check it does have', async () => {
+    // Pinned because an earlier revision said "the ACL mask blocks shell writes
+    // only", which implies a mask exists. It does not: `protectedRoots` reaches the
+    // bwrap and Seatbelt builders and nothing else. The footer now also has to name
+    // the SECOND limitation — the command-text check cannot see a runtime-assembled
+    // path — because a footer that stops at "a shell command that names it is
+    // refused" would read as complete protection.
     const { boundaryLines } = await import(MODULE)
     const lines = boundaryLines(store('workspace-write') as never, 1, 'win32')
     const text = lines.map((line: { text: string }) => line.text).join(' ')
     expect(text).toContain('no kernel mask')
-    expect(text).toContain('still read them')
+    expect(text).toContain('NAMES one of them is refused')
+    expect(text).toContain('builds the path at runtime is not caught')
     expect(text).not.toContain('blocks shell writes only')
     // ...and it is emphasised, not grey fine print.
     expect(lines.some((line: { emphasis: boolean }) => line.emphasis)).toBe(true)

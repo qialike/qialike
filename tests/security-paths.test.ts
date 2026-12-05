@@ -26,7 +26,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -38,6 +38,7 @@ import {
   globBase,
   protectedPathDecision,
   protectedRootOf,
+  protectedShellDecision,
   readProtectedPaths,
   writeProtectedPaths,
 } from '../packages/qialike-app/src/security-paths.ts'
@@ -175,6 +176,117 @@ describe('protectedPathDecision', () => {
     const reason = decide('read', { file_path: '/home/u/test/a' }, roots)?.reason ?? ''
     expect(reason).toContain('sandbox_permissions cannot lift it')
     expect(reason).toContain('ownership policy')
+  })
+})
+
+describe('the shell fence (modes with no kernel mask)', () => {
+  // WHY THIS EXISTS. A real session (`E:\work`, danger-full-access) showed the
+
+  // model reading `E:\test\key.txt` straight through pwsh: `danger-full-access`
+  // returns before `confine()`, so no mask is installed, and Windows never
+  // constrained reads at all. The file tools refused; the shell did not. These
+  // cases are the ACTUAL commands from that session, not inventions.
+  const roots = ['E:\\test', '/home/u/test']
+
+  const shell = (name: string, command: string) =>
+    protectedShellDecision({ name, arguments: { command } }, roots, '/work', '/home/u')
+
+  test('the exact pwsh commands from the reported session are refused', () => {
+    // The listing that worked:
+    expect(shell('pwsh', "Get-ChildItem -LiteralPath 'E:\\test' -Force | Select-Object Length, LastWriteTime, Name | Format-Table -AutoSize")?.kind).toBe('deny')
+    // The read that returned the file's contents:
+    expect(shell('pwsh', "$p = 'E:\\test\\key.txt'\n$len = (Get-Item -LiteralPath $p).Length\n$txt = Get-Content -LiteralPath $p -Raw -Encoding UTF8")?.kind).toBe('deny')
+  })
+
+  test('POSIX shell spellings are refused, including ~ and $HOME', () => {
+    for (const command of [
+      'cat /home/u/test/key.txt',
+      'cat ~/test/key.txt',
+      'ls $HOME/test',
+      'cp -r ~/test ./copy',
+      'grep -r secret /home/u/test',
+    ]) {
+      expect(shell('bash', command)?.kind, command).toBe('deny')
+    }
+  })
+
+  test('Windows spellings: either separator and either case', () => {
+    for (const command of [
+      'type E:\\test\\key.txt',
+      'type e:\\TEST\\key.txt',           // Windows paths are case-insensitive
+      'Get-Content E:/test/key.txt',      // forward slashes are accepted
+    ]) {
+      expect(shell('pwsh', command)?.kind, command).toBe('deny')
+    }
+  })
+
+  test('home-relative spellings are derived only when the root IS under home', () => {
+    // A first revision derived `$env:USERPROFILE\\test` from ANY root by taking
+    // its last segment, so `E:\\test` produced a spelling for a directory that does
+    // not exist — a false alarm on an unrelated path. These spellings are only
+    // meaningful when home really is a prefix of the root.
+    const win = (command: string) =>
+      protectedShellDecision({ name: 'pwsh', arguments: { command } }, ['C:\\Users\\u\\test'], '/w', 'C:\\Users\\u')
+    for (const command of [
+      'Get-Content "$env:USERPROFILE\\test\\key.txt"',
+      'Get-Content "%USERPROFILE%\\test\\key.txt"',
+      'Get-Content C:\\Users\\u\\test\\key.txt',
+    ]) {
+      expect(win(command)?.kind, command).toBe('deny')
+    }
+    // ...and a root on another drive must NOT be spelled as a home child.
+    expect(shell('pwsh', 'Get-Content "$env:USERPROFILE\\test\\x"')).toBeUndefined()
+  })
+
+  test('a sibling whose name starts with the root is NOT refused', () => {
+    // `~/test-notes` is a different directory: a naive substring match would
+    // refuse it, which is the kind of false positive that gets a fence disabled.
+    for (const command of [
+      'cat ~/test-notes/x.txt',
+      'cat /home/u/test-notes/x.txt',
+      'type E:\\test2\\x.txt',
+      'cat ~/testing',
+    ]) {
+      expect(shell('bash', command), command).toBeUndefined()
+    }
+  })
+
+  test('commands that name nothing protected pass', () => {
+    expect(shell('bash', 'ls -la && npm test')).toBeUndefined()
+    expect(shell('pwsh', 'Get-ChildItem E:\\work')).toBeUndefined()
+  })
+
+  test('the denial says it is a text check, not a sandbox', () => {
+    // The honest part: a runtime-assembled path defeats this, and both the model
+    // and the user must know that rather than over-trusting the refusal.
+    const reason = shell('pwsh', 'Get-ChildItem E:\\test')?.reason ?? ''
+    expect(reason).toContain('NOT a sandbox')
+    expect(reason).toContain('builds the path at runtime')
+    expect(reason).toContain('/security')
+  })
+
+  test('it takes no sandbox mode, so no mode can switch it off', () => {
+    // The whole complaint: switching to danger-full-access reopened the
+    // directory. The fence therefore has no `mode` parameter at all — mode is a
+    // file-effect knob for WRITES, and the user's ownership statement must not be
+    // something Tab can silently revoke.
+    const source = readFileSync(join(process.cwd(), 'packages/qialike-app/src/security-paths.ts'), 'utf8')
+    const start = source.indexOf('export function protectedShellDecision')
+    const body = source.slice(start, source.indexOf('/** The command string', start))
+    // `DANGER_FULL_ACCESS` / the string `danger-full-access` must not appear: with
+    // it would come exactly the exemption this test forbids.
+    expect(body).not.toContain('danger-full-access')
+    // The signature must not accept a permission/mode argument.
+    const signature = body.slice(0, body.indexOf('): PreToolDecision'))
+    expect(signature).not.toMatch(/mode|permission/i)
+  })
+
+  test('non-shell tools are not judged here', () => {
+    expect(protectedShellDecision({ name: 'read', arguments: { file_path: '/home/u/test/x' } }, roots, '/w', '/home/u')).toBeUndefined()
+  })
+
+  test('an empty list costs nothing', () => {
+    expect(protectedShellDecision({ name: 'bash', arguments: { command: 'cat ~/test/x' } }, [], '/w', '/home/u')).toBeUndefined()
   })
 })
 

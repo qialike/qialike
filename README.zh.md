@@ -192,15 +192,20 @@ Linux（bwrap）和 macOS（Seatbelt）挡得住，Windows 上一律挡不住。
 换工作区、`/new`、resume 之后仍然有效。它也不是沙箱模式——按 Tab 切到 `danger-full-access` 不会解除它，
 拒绝语里会明说 `sandbox_permissions` 解不开。
 
-生效范围分两层，**两层都要有，各自有缺口**：
+生效范围分三层，**每一层补上上一层的缺口**：
 
-| | 文件工具（`read` / `write` / `edit` / `glob` / `grep` / `delete` / `move`） | shell 里 spawn 的进程 |
-|---|---|---|
-| Linux（bubblewrap） | 拒绝 | 内核掩码：读不到，写报 `Read-only file system` |
-| macOS（Seatbelt） | 拒绝 | `(deny file-read* file-write*)`，读写都不行 |
-| Linux（只有 Landlock） | 拒绝 | **挡不住**：Landlock 是白名单，无法从 `/` 里减掉一个目录 |
-| Windows（ACL） | 拒绝 | **无掩码**：`protectedRoots` 只被 bwrap / Seatbelt 读取，ACL runner 不读它；shell 仍读得到，且当禁区在工作区内时也**写得进** |
-| 任意平台 + `danger-full-access` | 拒绝 | **挡不住**：该模式下 shell 根本不进沙箱 |
+| 平台 / 模式 | 文件工具 | shell 命令文本 | shell 真正 spawn 的进程 |
+| --- | --- | --- | --- |
+| Linux + `workspace-write` | 拒绝 | 拒绝 | 内核掩码：读不到，写报 `Read-only file system` |
+| macOS + `workspace-write` | 拒绝 | 拒绝 | `(deny file-read* file-write*)`，读写都不行 |
+| Linux（只有 Landlock） | 拒绝 | 拒绝 | **掩码不存在**：白名单无法从 `/` 里减掉一个目录 |
+| Windows（任意模式） | 拒绝 | 拒绝 | **无掩码**：ACL runner 只约束写，不读受保护清单 |
+| 任意平台 + `danger-full-access` | 拒绝 | 拒绝 | **无掩码**：该模式下 shell 根本不进沙箱 |
+
+「shell 命令文本」这一列是**文本启发式，不是沙箱**：它拦 `Get-ChildItem E:\test`、`cat ~/test/x`、
+`cp -r ~/test .` 这类直白写法（含 `~`、`$HOME`、`%USERPROFILE%`、正反斜杠、大小写变体），
+但**拦不住运行时拼出来的路径** —— `$p = 'E:\test'; Get-ChildItem $p` 它看不出来。
+反过来它可能误拒一句只是「提到」该路径的命令（例如 `echo "E:\test" > log`），这是刻意的 fail-closed 取向。
 
 还有两个如实记录的限制：递归工具（`grep` / `glob` / `delete`）连**父目录**一起拒绝，否则 ripgrep 会自己走
 进去；`/security` 只管得到经过 harness 路径参数的工具与受限的 shell，**MCP 工具、用户安装的插件工具、以及

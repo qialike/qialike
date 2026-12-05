@@ -26,7 +26,7 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { lastSandboxMode, partialEnforcementNotice, readOnlyBashDecision, unconfinedShellAskDecision, type SandboxMode } from './bash-policy.ts'
 import { blockedReadDecision } from './read-policy.ts'
-import { protectedPathDecision, readProtectedPaths, realGuardContext } from './security-paths.ts'
+import { protectedPathDecision, protectedShellDecision, readProtectedPaths, realGuardContext } from './security-paths.ts'
 import { turnEndNotice, type TurnEndReasonLike } from './turn-end-notice.ts'
 import { BUILD_MODE } from './build-mode.ts'
 import { versionFooterSuffix } from './version-footer.ts'
@@ -3935,6 +3935,13 @@ export function apply(ctx: Context, config: Config): void {
     return readOnlyBashDecision(exec, store.permission)
       ?? blockedReadDecision(exec)
       ?? protectedPathDecision(exec, realGuardContext(readProtectedPaths(), resolutionCwdFor(ctx, exec)))
+      // The SHELL fence, for the modes where no kernel mask exists: Windows in
+      // every mode (the ACL runner leaves reads open) and any platform under
+      // `danger-full-access` (the executor returns before `confine()`). It is a
+      // TEXT check and says so in its denial — a path assembled at runtime still
+      // gets through — but it fails closed for the spellings that matter and it
+      // keeps the mode switch from silently reopening the directory.
+      ?? protectedShellDecision(exec, readProtectedPaths(), resolutionCwdFor(ctx, exec))
       ?? unconfinedShellAskDecision(exec, {
         permission: store.permission,
         // The capability fact, not `process.platform`: an executor that applies
