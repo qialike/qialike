@@ -165,6 +165,30 @@ test('deepseek-official catalog leads with V4.1 and mirrors the harness row', ()
   ])
 })
 
+test('the two DeepSeek ALIAS rows say so in their display name', () => {
+  // Measured 2026-12-05 against the live endpoint: `GET /models` lists exactly two ids
+  // (`deepseek-flash`, `deepseek-v4-pro`). The other two still answer 200, but the
+  // response's `model` field comes back as `deepseek-flash` — DeepSeek routes them to
+  // V4.1 Flash, so they are compatibility names, not distinct weights.
+  //
+  // They must stay in the catalog (a `--model deepseek-v4-flash` call and any saved
+  // session naming one still resolve), so the alias-ness has to be VISIBLE instead: a
+  // picker offering four rows for two models otherwise reads as "DeepSeek ships four".
+  const models = effectiveProfile('deepseek-official', undefined, [])?.models ?? []
+  const byId = new Map(models.map((model) => [model.id, model.name ?? '']))
+  const aliases = ['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']
+  const real = ['deepseek-flash', 'deepseek-v4-pro']
+  for (const id of aliases) {
+    expect(byId.get(id), id).toContain('alias')
+  }
+  for (const id of real) {
+    expect(byId.get(id), id).not.toContain('alias')
+  }
+  // The ID is the wire contract and must never be changed to match the label.
+  expect(models.map((m) => m.id)).toEqual(['deepseek-flash', 'deepseek-v4-flash',
+    'deepseek-v4-pro', 'deepseek-v4-flash-vision-exp'])
+})
+
 describe('validateEffortCatalog (effort-catalog.json)', () => {
   test('the bundled file passes and matches the loaded catalog', () => {
     expect(validateEffortCatalog(fileData)).toEqual(EFFORT_CATALOG)

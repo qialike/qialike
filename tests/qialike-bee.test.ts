@@ -133,14 +133,21 @@ describe('the Bee template row', () => {
   })
 
   test('the static fallback covers the deepseek family the live catalogue serves', () => {
-    // Fallback only: Bee answers `/models` anonymously with a single id
-    // (`deepseek-v4.1-flash` at the time of writing) and the full catalogue
-    // once a key is set. These rows are what the picker shows when the probe
-    // fails, so they must stay a real, deepseek-served subset.
+    // Fallback only: Bee answers `/models` with the catalogue it can serve, and these
+    // rows are what the picker shows when the probe fails, so they must stay a real,
+    // deepseek-served subset.
+    //
+    // TRIMMED TO ONE (2026-12-05, measured). The row used to carry four deepseek ids.
+    // Requesting the other three against `qialike.cn/bee/v1` answers
+    // `ModelError: Model deepseek-v4-pro is not supported` (likewise `-flash` and
+    // `-flash-free`) — not a 401 and not a probe gap, but the service stating the model
+    // does not exist. That is the deterministic evidence the refresh script's "keep what
+    // /models omits" rule waits for, so they are gone rather than kept as rows that can
+    // only ever fail.
     expect(bee?.includeModelPrefixes).toBeUndefined()
     expect(bee?.excludeModelPrefixes).toBeUndefined()
     const ids = (bee?.models ?? []).map((m) => m.id)
-    expect(ids).toEqual(['deepseek-v4.1-flash', 'deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-v4-flash-free'])
+    expect(ids).toEqual(['deepseek-v4.1-flash'])
     for (const model of bee?.models ?? []) {
       expect(model.contextWindow).toBe(1000000)
       expect(model.maxTokens).toBe(256000)
@@ -375,5 +382,26 @@ describe('the bee switch', () => {
     const llm = read('llm.ts')
     expect(llm, 'the hidden set is seeded from the switch').toContain('if (!resolveBeeEnabled()) for (const route of QIALIKE_BEE_ROUTES) hiddenRoutes.add(route)')
     expect(read('models.ts')).toContain('if (resolveBeeEnabled() && QIALIKE_BEE_ROUTES.includes(route))')
+  })
+
+  test('while OFF, a beta user reaches Bee by MANUALLY adding a differently-named route', () => {
+    // The shipped state is OFF, and that must not make the gateway unreachable: the
+    // beta audience holds a key before the public one does. `addProvider` stops
+    // reserving the name while the rows are hidden, so a custom provider works — but
+    // its route key must NOT be `qialike-bee`/`qialike-bee-cn`, because those two are in
+    // the hidden set and `listProviders` drops hidden routes wholesale. That asymmetry is
+    // the part a later reader would get wrong, so both halves are pinned here.
+    expect(resolveBeeEnabled()).toBe(false)
+
+    const models = read('models.ts')
+    // The reservation is conditional on the switch…
+    expect(models).toContain('if (resolveBeeEnabled() && QIALIKE_BEE_ROUTES.includes(route))')
+    // …and the hidden set is unconditional on the routes themselves.
+    expect(read('llm.ts'))
+      .toContain('if (!resolveBeeEnabled()) for (const route of QIALIKE_BEE_ROUTES) hiddenRoutes.add(route)')
+    // `qialike-bee` is therefore unusable as a manual route key: it is hidden, and the
+    // hidden list is what the dialog filters on.
+    expect(read('models.ts'), 'a hidden route is filtered out of the picker')
+      .toContain('if (isHidden(entry.provider)) continue')
   })
 })

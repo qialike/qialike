@@ -496,6 +496,18 @@
         "name": "MiniMax-M3",
         "contextWindow": 1048576,
         "maxTokens": 512000
+      },
+      {
+        "id": "MiniMax-M3.1-Flash",
+        "name": "MiniMax-M3.1-Flash",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "MiniMax-M4",
+        "name": "MiniMax-M4",
+        "contextWindow": 1048576,
+        "maxTokens": 512000
       }
     ]
   },
@@ -600,12 +612,6 @@
     "apiKeyEnv": "MOONSHOT_API_KEY",
     "models": [
       {
-        "id": "kimi-k3",
-        "name": "Kimi K3",
-        "contextWindow": 1048576,
-        "maxTokens": 131072
-      },
-      {
         "id": "kimi-k2.6",
         "name": "Kimi K2.6",
         "contextWindow": 262144,
@@ -622,6 +628,24 @@
         "name": "Kimi K2.7 Code HighSpeed",
         "contextWindow": 262144,
         "maxTokens": 262144
+      },
+      {
+        "id": "kimi-k3",
+        "name": "Kimi K3",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "kimi-k3.1-pro",
+        "name": "Kimi K3.1 Pro",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "kimi-k3.1-pro-highspeed",
+        "name": "Kimi K3.1 Pro HighSpeed",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
       }
     ]
   },
@@ -1240,6 +1264,24 @@
         "name": "MiMo-V2.5-Pro",
         "contextWindow": 1048576,
         "maxTokens": 131072
+      },
+      {
+        "id": "mimo-v2.6-flash",
+        "name": "MiMo-V2.6-Flash",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "mimo-v2.6-pro",
+        "name": "MiMo-V2.6-Pro",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "mimo-v2.6-pro-ultraspeed",
+        "name": "MiMo-V2.6-Pro-UltraSpeed",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
       }
     ]
   },
@@ -1670,6 +1712,12 @@
         "name": "Step 3.7 Flash",
         "contextWindow": 256000,
         "maxTokens": 256000
+      },
+      {
+        "id": "step-5-preview",
+        "name": "Step 5 Preview",
+        "contextWindow": 256000,
+        "maxTokens": 256000
       }
     ]
   },
@@ -1798,6 +1846,12 @@
         "name": "Seed 2.0 Pro",
         "contextWindow": 256000,
         "maxTokens": 128000
+      },
+      {
+        "id": "doubao-seed-2-1-lite-260628",
+        "name": "Seed 2.1 Lite",
+        "contextWindow": 256000,
+        "maxTokens": 131072
       },
       {
         "id": "doubao-seed-2-1-pro-260628",
@@ -2466,6 +2520,24 @@
         "maxTokens": 32768
       },
       {
+        "id": "qwen3.5-122b-a10b",
+        "name": "Qwen3.5 122B-A10B",
+        "contextWindow": 262144,
+        "maxTokens": 65536
+      },
+      {
+        "id": "qwen3.5-27b",
+        "name": "Qwen3.5 27B",
+        "contextWindow": 262144,
+        "maxTokens": 65536
+      },
+      {
+        "id": "qwen3.5-35b-a3b",
+        "name": "Qwen3.5 35B-A3B",
+        "contextWindow": 262144,
+        "maxTokens": 65536
+      },
+      {
         "id": "qwen3.5-397b-a17b",
         "name": "Qwen3.5 397B-A17B",
         "contextWindow": 262144,
@@ -2528,6 +2600,18 @@
       {
         "id": "qwen3.8-max",
         "name": "Qwen3.8 Max",
+        "contextWindow": 1000000,
+        "maxTokens": 131072
+      },
+      {
+        "id": "qwen3.8-omni-flash",
+        "name": "Qwen3.8 Omni Flash",
+        "contextWindow": 1000000,
+        "maxTokens": 131072
+      },
+      {
+        "id": "qwen4-max",
+        "name": "Qwen4 Max",
         "contextWindow": 1000000,
         "maxTokens": 131072
       },
@@ -2930,25 +3014,11 @@
         "id": "deepseek-v4.1-flash",
         "name": "DeepSeek V4.1 Flash",
         "contextWindow": 1000000,
-        "maxTokens": 256000
-      },
-      {
-        "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro",
-        "contextWindow": 1000000,
-        "maxTokens": 256000
-      },
-      {
-        "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash",
-        "contextWindow": 1000000,
-        "maxTokens": 256000
-      },
-      {
-        "id": "deepseek-v4-flash-free",
-        "name": "DeepSeek V4 Flash Free",
-        "contextWindow": 1000000,
-        "maxTokens": 256000
+        "maxTokens": 256000,
+        "inputModalities": [
+          "image",
+          "text"
+        ]
       }
     ]
   },
@@ -2979,25 +3049,143 @@
         "id": "deepseek-v4.1-flash",
         "name": "DeepSeek V4.1 Flash",
         "contextWindow": 1000000,
-        "maxTokens": 256000
+        "maxTokens": 256000,
+        "inputModalities": [
+          "image",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "route": "baichuan",
+    "name": "Baichuan",
+    "baseURL": "https://api.baichuan-ai.com/v1",
+    "apiKeyEnv": "BAICHUAN_API_KEY",
+    "models": [
+      {
+        "id": "Baichuan-M3",
+        "name": "Baichuan M3"
       },
       {
-        "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro",
-        "contextWindow": 1000000,
-        "maxTokens": 256000
+        "id": "Baichuan4-Turbo",
+        "name": "Baichuan4 Turbo"
+      }
+    ]
+  },
+  {
+    "route": "iflytek-spark",
+    "name": "iFlytek Spark",
+    "baseURL": "https://spark-api-open.xf-yun.com/v1",
+    "apiKeyEnv": "SPARK_API_KEY",
+    "models": [
+      {
+        "id": "4.0Ultra",
+        "name": "Spark 4.0 Ultra"
       },
       {
-        "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash",
-        "contextWindow": 1000000,
-        "maxTokens": 256000
+        "id": "generalv3",
+        "name": "Spark Pro"
       },
       {
-        "id": "deepseek-v4-flash-free",
-        "name": "DeepSeek V4 Flash Free",
-        "contextWindow": 1000000,
-        "maxTokens": 256000
+        "id": "generalv3.5",
+        "name": "Spark Max"
+      },
+      {
+        "id": "max-32k",
+        "name": "Spark Max 32K"
+      },
+      {
+        "id": "pro-128k",
+        "name": "Spark Pro 128K"
+      }
+    ]
+  },
+  {
+    "route": "qianfan",
+    "name": "Baidu Qianfan",
+    "baseURL": "https://qianfan.baidubce.com/v2",
+    "apiKeyEnv": "QIANFAN_API_KEY",
+    "models": [
+      {
+        "id": "deepseek-v4-flash-0731",
+        "name": "DeepSeek V4 Flash 0731"
+      },
+      {
+        "id": "deepseek-v4-pro-0813",
+        "name": "DeepSeek V4 Pro 0813"
+      },
+      {
+        "id": "deepseek-v4.1-flash-1017",
+        "name": "DeepSeek V4.1 Flash 1017"
+      },
+      {
+        "id": "ernie-5.1",
+        "name": "ERNIE 5.1"
+      },
+      {
+        "id": "ernie-light-dt-1.0",
+        "name": "ERNIE Light DT 1.0"
+      },
+      {
+        "id": "glm-5.1",
+        "name": "GLM-5.1"
+      },
+      {
+        "id": "glm-5.2",
+        "name": "GLM-5.2"
+      },
+      {
+        "id": "glm-5.3",
+        "name": "GLM-5.3"
+      },
+      {
+        "id": "glm-5.3-flash",
+        "name": "GLM-5.3 Flash"
+      },
+      {
+        "id": "kimi-k2.6",
+        "name": "Kimi K2.6"
+      },
+      {
+        "id": "qwen3.5-122b-a10b",
+        "name": "Qwen3.5 122B-A10B"
+      },
+      {
+        "id": "qwen3.5-27b",
+        "name": "Qwen3.5 27B"
+      },
+      {
+        "id": "qwen3.5-35b-a3b",
+        "name": "Qwen3.5 35B-A3B"
+      },
+      {
+        "id": "qwen3.5-397b-a17b",
+        "name": "Qwen3.5 397B-A17B"
+      }
+    ]
+  },
+  {
+    "route": "tencent-hunyuan",
+    "name": "Tencent Hunyuan",
+    "baseURL": "https://api.hunyuan.cloud.tencent.com/v1",
+    "apiKeyEnv": "HUNYUAN_API_KEY",
+    "models": [
+      {
+        "id": "hunyuan-role-latest",
+        "name": "Hunyuan Role"
+      },
+      {
+        "id": "hy-mt3-pro",
+        "name": "Hunyuan MT3 Pro"
+      },
+      {
+        "id": "hy3",
+        "name": "Hunyuan 3"
+      },
+      {
+        "id": "hy4-flash",
+        "name": "Hunyuan 4 Flash"
       }
     ]
   }

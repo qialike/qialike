@@ -185,9 +185,9 @@ describe('the mainland table names real templates', () => {
   test('both counts are pinned, so an unclassified new row cannot slip through', () => {
     // These numbers are the tripwire: a refreshed catalogue that adds a provider must
     // be classified in `region.ts` before this suite is green again.
-    expect(TEMPLATES.length).toBe(44)
-    expect(MAINLAND_ROUTES.size).toBe(19)
-    expect(SHIPPED.length).toBe(59)
+    expect(TEMPLATES.length).toBe(48)
+    expect(MAINLAND_ROUTES.size).toBe(23)
+    expect(SHIPPED.length).toBe(63)
   })
 
   test('the mainland set is exactly the mainland ENDPOINTS, not the mainland companies', () => {
@@ -319,6 +319,86 @@ describe('no shipped row asks the user for its endpoint', () => {
   })
 })
 
+describe('the four platforms added for the domestic model list (2026-12)', () => {
+  // WHY A SEPARATE BLOCK. The rows these cases cover were added to close gaps against a
+  // user-supplied list of mainland-callable models, under one constraint: a mainland
+  // machine may only show models whose ENDPOINT is in the mainland. Three different
+  // things can go wrong in that kind of addition, and each is quiet:
+  //
+  //   ① the route is not in `MAINLAND_ROUTES` → the platform silently vanishes from
+  //      every mainland user's /models (the count pin above catches the omission, this
+  //      block catches the wrong classification of a row that IS added);
+  //   ② a model id is not classified domestic → the PROVIDER shows up with a model list
+  //      that is silently empty, which is worse than not shipping the row at all;
+  //   ③ an "international site" model is pasted onto a mainland row → the row starts
+  //      offering the very thing the region rule exists to withhold.
+  const ADDED = ['baichuan', 'iflytek-spark', 'qianfan', 'tencent-hunyuan']
+
+  test('each added row is a mainland endpoint and is offered there', () => {
+    for (const route of ADDED) {
+      expect(MAINLAND_ROUTES.has(route), route).toBe(true)
+      expect(withheldOnCn().has(route), route).toBe(false)
+    }
+  })
+
+  test('each added catalogue is clean, so the aggregator rule never fires on it', () => {
+    // All four resell OTHER vendors' models (Qianfan fronts DeepSeek/GLM/Kimi/Qwen), so
+    // the rule that removes `qiniu-ai` whole is one careless id away from removing them.
+    for (const route of ADDED) {
+      expect(offersForeignModels(shipped(route)), route).toBe(false)
+    }
+  })
+
+  test('every model of every added row is DISPLAYED on a mainland machine', () => {
+    // The failure this pins: `modelOrigin` answering 'unknown' for an id the row ships.
+    // An unknown id does not hide the provider — it disappears from the list, leaving a
+    // provider row with nothing under it.
+    for (const route of ADDED) {
+      const models = shipped(route).models ?? []
+      expect(models.length, route).toBeGreaterThan(0)
+      const displayed = mainlandModels(models, { current: 'cn' }).map((model) => model.id)
+      const origins = models.filter((model) => modelOrigin(model.id) !== 'domestic')
+      expect(origins.map((model) => `${route}/${model.id}:${modelOrigin(model.id)}`), route)
+        .toEqual([])
+      expect(displayed.length, route).toBe(models.length)
+    }
+  })
+
+  test('iFlytek Spark’s opaque ids are declared, not guessed from a stem', () => {
+    // Spark names its models `4.0Ultra` / `max-32k` / `pro-128k` / `generalv3.5` — no
+    // family stem to derive, so each of those spellings is an explicit table entry.
+    for (const id of ['4.0Ultra', 'pro-128k', 'max-32k', 'generalv3', 'generalv3.5']) {
+      expect(modelOrigin(id), id).toBe('domestic')
+    }
+    // The prefix table must not swallow a foreign family by accident.
+    for (const id of ['gpt-5', 'claude-4.5-sonnet', 'gemini-3-pro']) {
+      expect(isForeignModelId(id), id).toBe(true)
+    }
+  })
+
+  test('the source list’s international-site-only ids are NOT on the mainland rows', () => {
+    // The list marks these "国际站"; a mainland row that shipped them would be offering
+    // a model served from outside the mainland. `mimo-v2.5` on the Qianfan list is the
+    // international-site one — the MiMo row that carries it domestically is `xiaomi`.
+    const qianfan = (shipped('qianfan').models ?? []).map((model) => model.id)
+    expect(qianfan).not.toContain('mimo-v2.5')
+    expect(qianfan).not.toContain('ernie-5.5-flash-preview')
+    expect((shipped('tencent-hunyuan').models ?? []).map((model) => model.id))
+      .not.toContain('mimo-v2.6-pro')
+  })
+
+  test('SenseNova and Tencent TokenHub stay deliberately unshipped', () => {
+    // Both appear on the source list and neither gets a row, for reasons recorded in
+    // `region.ts`: SenseNova's only listed model is an IMAGE-GENERATION one (no chat
+    // path exists to serve it), and TokenHub's endpoint does not resolve, so its
+    // third-party resale cannot be classified at all. Pinned so the absence reads as a
+    // decision rather than an oversight — and so a future row gets classified here.
+    for (const route of ['sensenova', 'tencent-tokenhub']) {
+      expect(ROUTES, route).not.toContain(route)
+    }
+  })
+})
+
 describe('an aggregator that resells foreign models is withheld WHOLE', () => {
   // User call, 2026-11-26: "国内聚合商内部的境外模型也一并拦掉… 只要聚合商内部含有境外
   // 模型，一并拦截，不显示在 /models 中，不分聚合商是国内的还是国外的". The first
@@ -329,12 +409,15 @@ describe('an aggregator that resells foreign models is withheld WHOLE', () => {
   test('`qiniu-ai` is a China-hosted endpoint whose catalogue carries foreign models', () => {
     expect(MAINLAND_ROUTES.has('qiniu-ai')).toBe(true)
     expect(offersForeignModels(shipped('qiniu-ai'))).toBe(true)
-    // Measured 2026-11-26: 30 of its 127 ids are foreign and 97 are domestic — the 97
-    // are why the omission is worth spelling out in the changelog rather than being
-    // mistaken for a bug.
+    // Measured 2026-12-05 after a catalogue refresh: 142 ids — 30 foreign, 111 domestic,
+    // 1 unclassified (`qiniu/conatus-free`, whose vendor namespace no table names). The
+    // 111 domestic ones are why the omission is worth spelling out in the changelog
+    // rather than being mistaken for a bug. The FOREIGN count is the one that matters and
+    // it has not moved: it is what withholds the row.
     const origins = (shipped('qiniu-ai').models ?? []).map((model) => modelOrigin(model.id))
     expect(origins.filter((origin) => origin === 'foreign').length).toBe(30)
-    expect(origins.filter((origin) => origin === 'domestic').length).toBe(97)
+    expect(origins.filter((origin) => origin === 'domestic').length).toBe(111)
+    expect(origins.filter((origin) => origin === 'unknown').length).toBe(1)
   })
 
   test('a mainland machine does not see `qiniu-ai` at all', () => {
@@ -347,10 +430,10 @@ describe('an aggregator that resells foreign models is withheld WHOLE', () => {
       .filter((template) => MAINLAND_ROUTES.has(template.route) && offersForeignModels(template))
       .map((template) => template.route)
     expect(withheldForCatalogue).toEqual(['qiniu-ai'])
-    // …and the mainland list is what is left: 18 of the 19 China-hosted rows.
+    // …and the mainland list is what is left: 22 of the 23 China-hosted rows.
     const visible = SHIPPED.filter((template) => MAINLAND_ROUTES.has(template.route)
       && !withheldOnCn().has(template.route))
-    expect(visible.length).toBe(18)
+    expect(visible.length).toBe(22)
   })
 
   test('the rule is about the CATALOGUE, not about the endpoint being domestic', () => {
@@ -429,7 +512,7 @@ describe('the user’s own configuration is never blocked', () => {
     expect(isHandConfigured(copy, shipped('qiniu-ai'))).toBe(false)
     const configured = new Map<string, ConfiguredRoute>([['qiniu-ai', copy]])
     expect(hiddenProviderRoutes({ templates: SHIPPED, configured, current: 'cn' })).toContain('qiniu-ai')
-    expect(mainlandModels(copy.models!, { current: 'cn', handConfigured: false }).length).toBe(97)
+    expect(mainlandModels(copy.models!, { current: 'cn', handConfigured: false }).length).toBe(111)
   })
 
   test('with no profile at all, a template is never "hand-configured"', () => {

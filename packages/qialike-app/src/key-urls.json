@@ -4,7 +4,8 @@
   "anthropic": "https://console.anthropic.com/settings/keys",
   "github-copilot": "https://github.com/settings/tokens",
   "google": "https://aistudio.google.com/apikey",
-  "kimi-coding": "https://platform.moonshot.cn/console/api-keys",
+  "kimi-coding": "https://www.kimi.com/code/console",
+  "kimi-coding-intl": "https://www.kimi.ai/code/console",
   "minimax": "https://platform.minimax.io/user-center/basic-information/interface-key",
   "minimax-cn": "https://platform.minimaxi.com/user-center/basic-information/interface-key",
   "minimax-coding-plan": "https://platform.minimax.io/user-center/basic-information/interface-key",
@@ -57,5 +58,9 @@
   "opencode-zen": "https://opencode.ai/zen",
   "opencode-go": "https://opencode.ai/go",
   "qialike-bee": "https://qialike.com/bee",
-  "qialike-bee-cn": "https://qialike.cn/bee"
+  "qialike-bee-cn": "https://qialike.cn/bee",
+  "baichuan": "https://platform.baichuan-ai.com/",
+  "iflytek-spark": "https://console.xfyun.cn/",
+  "qianfan": "https://console.bce.baidu.com/qianfan/ais/console/apiKey",
+  "tencent-hunyuan": "https://console.cloud.tencent.com/hunyuan/api-key"
 }

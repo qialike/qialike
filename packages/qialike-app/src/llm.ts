@@ -269,10 +269,21 @@ const DEEPSEEK_OFFICIAL: TuiProviderProfile = {
     // same declaration as the harness row (without it the gate rejected images for a
     // model whose whole point is vision). `contextWindow` mirrors the harness's
     // DEFAULT_CONTEXT_WINDOW (1_000_000) — all four official rows are kept in sync with it.
+    //
+    // TWO OF THE FOUR ARE ALIASES, NOT MODELS (measured 2026-12-05 against the live
+    // endpoint). `GET api.deepseek.com/models` lists exactly TWO ids — `deepseek-flash`
+    // and `deepseek-v4-pro`. The other two still ANSWER, but the response's own `model`
+    // field comes back as `deepseek-flash`, i.e. DeepSeek silently routes them to V4.1
+    // Flash: they are compatibility names kept alive for older callers, not distinct
+    // weights. They cannot be deleted — a `--model deepseek-v4-flash` invocation and any
+    // saved session naming one would stop resolving, and both still work today — so
+    // their DISPLAY NAMES say `alias` instead. The id itself is untouched, because it is
+    // the wire contract. Without this, a picker showing four rows for two models invites
+    // exactly the wrong conclusion: that DeepSeek ships four.
     { id: 'deepseek-flash', name: 'DeepSeek-V41-Flash', contextWindow: 1000000, maxTokens: 256000, inputModalities: ['text', 'image'], reasoningEfforts: REASONING_EFFORTS },
-    { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', contextWindow: 1000000, maxTokens: 256000, reasoningEfforts: REASONING_EFFORTS },
+    { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash (alias → V4.1 Flash)', contextWindow: 1000000, maxTokens: 256000, reasoningEfforts: REASONING_EFFORTS },
     { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', contextWindow: 1000000, maxTokens: 256000, reasoningEfforts: REASONING_EFFORTS },
-    { id: 'deepseek-v4-flash-vision-exp', name: 'DeepSeek V4 Flash Vision Exp', contextWindow: 1000000, maxTokens: 256000, inputModalities: ['text', 'image'], reasoningEfforts: REASONING_EFFORTS },
+    { id: 'deepseek-v4-flash-vision-exp', name: 'DeepSeek V4 Flash Vision Exp (alias → V4.1 Flash)', contextWindow: 1000000, maxTokens: 256000, inputModalities: ['text', 'image'], reasoningEfforts: REASONING_EFFORTS },
   ],
 }
 
@@ -2635,12 +2646,20 @@ export function apply(ctx: Context): void {
   // UI and the adapter, not just the built-in templates.
   const extraTemplates: TuiProviderTemplate[] = []
   const hiddenRoutes = new Set<string>()
-  // QiaLike Bee ships ON (0.11.4). Seeding the hidden set here — rather than
-  // removing the template rows — is what keeps the rows (their reserved names,
-  // their keyless "ask for a key" behaviour and their Ctrl+D protection) in one
-  // place, ready for the switch to turn them back on. BOTH deployments follow
-  // the one switch: they are one product, and a user who turned Bee off does not
-  // want the mainland row left behind.
+  // QiaLike Bee ships OFF while the service is in internal testing
+  // (`DEFAULT_BEE_ENABLED` in config.ts carries the reasoning; it was ON in 0.11.4 and
+  // flipped back when the beta gate went in). Seeding the hidden set here — rather than
+  // removing the template rows — is what keeps the rows (their reserved names, their
+  // keyless "ask for a key" behaviour and their Ctrl+D protection) in one place, ready
+  // for the switch to turn them back on. BOTH deployments follow the one switch: they
+  // are one product, and a user who turned Bee off does not want the mainland row left
+  // behind.
+  //
+  // OFF ALSO UNRESERVES THE NAMES, which is how a beta user reaches the gateway: while
+  // the rows are hidden, `addProvider` no longer refuses `qialike-bee` as reserved, so a
+  // manual custom-provider entry with a DIFFERENT route key (e.g. `bee`) can point at
+  // `https://qialike.cn/bee/v1`. Naming the custom route `qialike-bee` would not work —
+  // it is in this hidden set, and `listProviders` drops hidden routes wholesale.
   if (!resolveBeeEnabled()) for (const route of QIALIKE_BEE_ROUTES) hiddenRoutes.add(route)
   // REGION SCOPING (0.16.1). A mainland machine is offered the mainland endpoints
   // only; everywhere else sees every template. Applied in `templateService.list()`

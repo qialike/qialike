@@ -72,6 +72,25 @@ describe('the table', () => {
     expect(Object.keys(TABLE).filter((r) => !r.startsWith('_')).length).toBeGreaterThan(50)
     expect(covered).toBeGreaterThanOrEqual(0)
   })
+
+  test('the two Kimi key systems point at their OWN consoles', () => {
+    // THE TRAP THIS PINS, and it cost a user a session: Kimi sells two products whose
+    // keys are NOT interchangeable — Kimi Code (a subscription, `api.kimi.com/coding`)
+    // and the Kimi Open Platform (pay-as-you-go, `api.moonshot.cn`). Each console mints
+    // a key that returns 401 on the other's endpoint. `kimi-coding` used to point at
+    // platform.moonshot.cn — the OPEN PLATFORM console — so the dialog told users to
+    // fetch exactly the key that cannot work there. A later reader "tidying" these two
+    // entries into one shared URL would restore the bug silently, so the domains are
+    // asserted by name rather than left to the https check above.
+    const code = keyUrlFor('kimi-coding') ?? ''
+    const open = keyUrlFor('moonshotai-cn') ?? ''
+    expect(code, 'Kimi Code keys come from the Kimi Code console').toContain('kimi.com/code')
+    expect(open, 'open-platform keys come from the open-platform console').toContain('platform.')
+    expect(code, 'the two must never share a console').not.toBe(open)
+    expect(code).not.toContain('platform.')
+    // The overseas row has its own console, and had NO entry at all until this fix.
+    expect(keyUrlFor('kimi-coding-intl')).toContain('kimi.ai/code')
+  })
 })
 
 describe('the dialog', () => {

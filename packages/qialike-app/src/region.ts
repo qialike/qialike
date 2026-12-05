@@ -144,6 +144,33 @@ export const MAINLAND_ROUTES: ReadonlySet<string> = new Set([
   'xiaomi',                     // api.xiaomimimo.com — ONE pay-as-you-go host shared by
                                 // both regions (¥ domestic / $ overseas pricing); only
                                 // the Token Plan clusters are region-specific
+
+  // THE FOUR SINGLE-VENDOR PLATFORMS (added 2026-12 with their template rows). Each
+  // host below was resolved and answered `/chat/completions` with 401 — i.e. it is
+  // live, it wants a key, and its address is in the mainland; a 404 would have meant
+  // the path was wrong and the row would not have been written. What each row does
+  // NOT claim is a regional TWIN: none of these four publishes an overseas endpoint
+  // of the same product, so there is no international row to pair them with.
+  'baichuan',                   // api.baichuan-ai.com — Baichuan's own OpenAI-compatible
+                                // host (59.110.244.122, Beijing)
+  'iflytek-spark',              // spark-api-open.xf-yun.com — iFlytek's OpenAI-compatible
+                                // HTTP face of Spark (114.118.65.125, Beijing). Spark's
+                                // native WebSocket protocol is NOT wired; only this HTTP
+                                // face is, which is why the row is OpenAI-compatible
+  'qianfan',                    // qianfan.baidubce.com — Baidu Qianfan, v2 OpenAI-compatible
+                                // path (14.215.183.202, Guangdong)
+  'tencent-hunyuan',            // api.hunyuan.cloud.tencent.com — Tencent Hunyuan
+                                // (183.2.134.162, Shenzhen)
+
+  // DELIBERATELY NOT ADDED WITH THEM, so the next reader does not "finish the job":
+  //   * 商汤 SenseNova — api.sensenova.cn answers (180.184.248.239), but the only model
+  //     the source list gives it is an IMAGE-GENERATION one; a chat row whose entire
+  //     catalogue cannot answer a chat request is worse than no row.
+  //   * 腾讯 TokenHub — its third-party resale (DeepSeek/GLM/Kimi/MiniMax/MiMo) has no
+  //     endpoint this table could name: `api.tokenhub.cloud.tencent.com` does not
+  //     resolve. The 混元 models are added from the hunyuan host above; the resold
+  //     third-party ids stay a custom-provider job, like every other row whose hosting
+  //     cannot be measured.
 ])
 
 /** Parse one region spelling, from either source. `undefined` when unrecognised. */
@@ -346,13 +373,21 @@ export const FOREIGN_MODEL_VENDORS: ReadonlySet<string> = new Set([
  * Vendor namespaces that are mainland suppliers. Kept explicit for the same reason as
  * {@link MAINLAND_ROUTES}: no hostname- or spelling-derived rule survives contact with
  * a real catalogue (`inclusionAI` vs `inclusionai`, `MiniMaxAI` vs `minimax`).
+ *
+ * `sensenova` joined on 2026-12-05, when a catalogue refresh put
+ * `sensenova/sensenova-6.8-flash` and its `-lite` sibling into `qiniu-ai`. SenseNova is
+ * 商汤 (SenseTime), a mainland supplier, so leaving it unlisted would have classified a
+ * DOMESTIC model as 'unknown' — and `mainlandModels` treats unknown as foreign, so the
+ * two rows would have been withheld from mainland users for no reason. No visible row
+ * carries them today (only `qiniu-ai`, which is withheld whole for its foreign models);
+ * the entry is correct classification, not a display change.
  */
 export const MAINLAND_MODEL_VENDORS: ReadonlySet<string> = new Set([
   '01-ai', 'baai', 'baidu', 'bytedance', 'bytedance-seed', 'deepseek', 'deepseek-ai',
   'fish-audio', 'inclusionai', 'klingai', 'kwaipilot', 'meituan', 'minimax',
-  'minimaxai', 'moonshotai', 'padddlepaddle', 'paddlepaddle', 'qwen', 'stepfun',
-  'stepfun-ai', 'tencent', 'xiaomi', 'xiaomimimo', 'xingchen-agi', 'z-ai', 'zai',
-  'zai-org',
+  'minimaxai', 'moonshotai', 'padddlepaddle', 'paddlepaddle', 'qwen', 'sensenova',
+  'stepfun', 'stepfun-ai', 'tencent', 'xiaomi', 'xiaomimimo', 'xingchen-agi', 'z-ai',
+  'zai', 'zai-org',
 ])
 
 /**
@@ -378,6 +413,15 @@ const MAINLAND_BARE_PREFIXES: readonly string[] = [
   'doubao', 'deepseek', 'ernie', 'glm', 'happyhorse', 'hunyuan', 'hy', 'k3', 'kimi',
   'kling', 'ling', 'mimo', 'minimax', 'qvq', 'qwen', 'qwq', 'ring', 'step-',
   'tongyi', 'wan',
+  // Added with the Baidu Qianfan / Tencent Hunyuan / iFlytek Spark / Baichuan rows
+  // (2026-12). `baichuan` and `generalv` are family stems. The other three are WHOLE
+  // ids, which is unusual for this table and is the point: Spark names its models
+  // `4.0Ultra`, `max-32k` and `pro-128k` — opaque strings with no stem to generalise
+  // from — so an entry here is the only place they can be declared domestic. Omitting
+  // them would not hide the row, it would hide its MODELS: `mainlandModels` drops what
+  // it cannot classify, and a provider listed with an empty model list on a mainland
+  // machine is the exact failure this table exists to prevent.
+  'baichuan', 'generalv', '4.0ultra', 'max-32k', 'pro-128k',
 ]
 
 /** Whether `id` starts with one of `prefixes`, case-insensitively. */

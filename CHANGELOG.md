@@ -15,6 +15,12 @@ which this file is a summary of, not a substitute for.
 ### Added
 
 - **`/security` puts user-named directories off limits** — neither the file tools nor a confined shell can reach them, and no sandbox mode lifts it; usage is in the README.
+- **Four more mainland platforms, and this year's models on the ones already listed** — Baidu Qianfan, Tencent Hunyuan, iFlytek Spark and Baichuan join the catalogue, alongside Qwen4-Max, Kimi K3.1, MiniMax M4 and MiMo v2.6, taking `/models` to 64 providers.
+
+### Fixed
+
+- **Kimi For Coding points at the Kimi Code console, not the open platform's** — the two sell separate keys that 401 on each other's endpoint, so the old link sent users to fetch exactly the key that could not work.
+- **The two DeepSeek alias rows say `alias` in the picker** — the endpoint lists two models, so four rows of equal standing read as four models; the ids are unchanged because they are the wire contract.
 
 ## [0.16.3] - 2026-11-30
 

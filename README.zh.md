@@ -45,8 +45,9 @@ qialike 是一个跑在终端里的全屏 AI 编程 Agent：你在项目目录�
 - **接着上次继续**：会话自动持久化——`qialike resume` 接续当前目录最近一次会话，`/sessions` 列出历史会话，
   可搜索、改名、置顶、删除。
 - **模型自己挑**：内置 DeepSeek 官方端点（配好 `DEEPSEEK_API_KEY` 即可用）；`/models` 的 `＋ Add provider`
-  列出 **62 家**供应商，国外如 OpenAI、Anthropic、Google Gemini、xAI、Mistral、OpenRouter、Groq、
-  Hugging Face，国内如通义千问 Qwen、智谱 GLM、Kimi、MiniMax、火山引擎、硅基流动；选中即接入（OpenAI 兼容
+  列出 **64 家**供应商，国外如 OpenAI、Anthropic、Google Gemini、xAI、Mistral、OpenRouter、Groq、
+  Hugging Face，国内如通义千问 Qwen、智谱 GLM、Kimi、MiniMax、火山引擎、硅基流动、百度千帆、腾讯混元、
+  讯飞星火、百川；选中即接入（OpenAI 兼容
   为主，Anthropic/MiniMax 走原生 Messages 协议），`Ctrl+T` 循环切换推理强度。
 - **操作集中在 `/`**：输入 `/` 弹出补全面板——`/models`、`/sessions`、`/theme`、`/export`、`/plan`、
   `/goal`、`/compact`、`/sidebar`、`/security` 等，`↑/↓` 选择、`Enter` 执行。
@@ -93,7 +94,7 @@ qialike
 首次启动显示 hero 首屏；此时若还没配模型，首屏会提示 `No provider yet — use /models to add one`，模型标
 签显示 `not set`。配置模型：
 
-- **添加模型厂商**（共 62 家）：启动后输入 `/models`，在 `＋ Add provider` 里选一家并设置 API key（已配
+- **添加模型厂商**（共 64 家）：启动后输入 `/models`，在 `＋ Add provider` 里选一家并设置 API key（已配
   置的提供商会显示网关实时模型列表）；也可在 `＋ Add a custom provider` 里填自定义端点。
   **key 需自己到该提供商的官网/控制台申请**，qialike 不代申请、也不内置任何 key。
 
@@ -217,7 +218,7 @@ PTC 模式下的任意代码执行**不在其内。另外验收层面：禁区�
 以下是 qialike 无法替你决定、但你应该知道的数据流向。
 
 - **发给你选定的模型厂商**：每次请求都会把对话发给你在 `/models` 里选定的提供商——包括你的消息、agent 的
-  工具调用，以及**工具结果**（agent 读到的文件内容就在其中）。qialike 让你在 62 家厂商中任选，因此
+  工具调用，以及**工具结果**（agent 读到的文件内容就在其中）。qialike 让你在 64 家厂商中任选，因此
   **适用哪一家的隐私与保留政策取决于你选了谁**；qialike 无法代其作出承诺，请按所选厂商查阅。
 - **harness 的反馈门控遥测**：组合 profile 默认挂载 `session-telemetry-otel`，模式为 `FEEDBACK_ONLY`，
   端点为 `https://dsh-otel-collector.deepseeksvc.com/v1/logs`。默认**不上传任何东西**——只有
@@ -590,7 +591,7 @@ qialike plugin remove-mcp <名字> [--project]
 ### 提供商目录与推理强度声明
 
 `/models` 的 `＋ Add provider` 列出**所有已知提供商**——自研适配器的内置模板加上可加载的网关子插件，共
-**58 家**（57 家模板 + 内置 `deepseek-official` 官方端点）。其中两组由**可加载子插件**提供，都默认开启、
+**64 家**（63 条模板 + 内置 `deepseek-official` 官方端点）。其中两组由**可加载子插件**提供，都默认开启、
 可整体卸载：在 `qialike.json` 写对应开关，模板与已配置路由会一并从 `/models` 与适配器消失。
 
 | 子插件 | 开关 | 提供商 |
@@ -600,7 +601,7 @@ qialike plugin remove-mcp <名字> [--project]
 | `tui-foreign-gateways` | `qialike-foreign-gateways: { enabled: false }` | OpenRouter、Vercel AI Gateway、Cloudflare Workers AI、Hugging Face、Baseten、Fireworks AI、Together AI、Nvidia、Groq、Cerebras |
 
 以 OpenAI 兼容协议为主，Anthropic 与 MiniMax 走原生 Messages 协议。DeepSeek 官方端点不在模板
-目录里，由内置 `deepseek-official` 默认路由提供（3 个模型，免配置即用）。现在没有哪一行还要你自己填端点：
+目录里，由内置 `deepseek-official` 默认路由提供（4 个模型，免配置即用）。现在没有哪一行还要你自己填端点：
 `google-vertex`、`databricks`、`snowflake-cortex`、`cloudflare-ai-gateway`、`azure` 这 5 行原本的 `baseURL`
 是空的，已在 0.16.1 从目录里删除——这类部署请用「＋ Add a custom provider」自己添加（自建路由不受区域规则
 限制）。只有 `cloudflare-workers-ai` 标记 `endpoint required`，因为它的 URL 里要填你自己的账号 id。
@@ -608,7 +609,7 @@ qialike plugin remove-mcp <名字> [--project]
 **区域范围（合规）。** 当系统语言是**简体中文**时，`/models` 只提供托管在境内的提供商：Claude、GPT、
 Gemini、Grok 和所有境外中转站都不出现；**只要聚合商目录里含有境外模型，这一行也整个不显示**——
 `qiniu-ai` 是整条消失，而不是“列出 97 条、藏掉 30 条”，且与该聚合商自身在国内还是国外无关。繁体中文
-（`zh_TW`、`zh_HK`、`zh_MO`、`zh-Hant`）不算国内，其它语言同样不算：这些机器保留全部 58 家提供商与所有
+（`zh_TW`、`zh_HK`、`zh_MO`、`zh-Hant`）不算国内，其它语言同样不算：这些机器保留全部 64 家提供商与所有
 模型。**自己配置的东西永远不被裁剪**——写在 `qialike.json`（`llm.providers`）里的路由或模型清单（自建端点、
 自己的模型名）照旧可用，模型也不过滤。判定猜错时可以覆盖：单次运行用 `QIALIKE_REGION=cn|global`，长期生效
 则写 `~/.dsh/qialike.json` 的 `"region": "cn"` / `"region": "global"`——两者同时存在时以配置文件为准，

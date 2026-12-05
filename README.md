@@ -50,9 +50,10 @@ itself — showing every step and the model's streamed output on one screen.
   newest session in this directory, and `/sessions` lists past ones (searchable, renameable,
   pinnable, deletable).
 - **Pick your own model**: the built-in DeepSeek official endpoint works with `DEEPSEEK_API_KEY`;
-  `/models` → `＋ Add provider` lists **62 providers** — internationally OpenAI, Anthropic, Google
+  `/models` → `＋ Add provider` lists **64 providers** — internationally OpenAI, Anthropic, Google
   Gemini, xAI, Mistral, OpenRouter, Groq, Hugging Face; in China Qwen, Zhipu GLM, Kimi, MiniMax,
-  Volcengine, SiliconFlow. Selecting one is all it takes (mostly OpenAI-compatible; Anthropic and
+  Volcengine, SiliconFlow, Baidu Qianfan, Tencent Hunyuan, iFlytek Spark, Baichuan. Selecting one is
+  all it takes (mostly OpenAI-compatible; Anthropic and
   MiniMax speak their native Messages protocol), and `Ctrl+T` cycles the reasoning effort.
 - **Everything under `/`**: typing `/` opens the completion palette — `/models`, `/sessions`,
   `/theme`, `/export`, `/plan`, `/goal`, `/compact`, `/sidebar`, `/security` and more; `↑/↓` to move,
@@ -265,7 +266,7 @@ What follows are the data flows qialike cannot decide for you but that you shoul
 
 - **What goes to the model provider you pick**: every request sends the conversation to the provider
   selected in `/models` — your messages, the agent's tool calls, and the **tool results** (the file
-  contents the agent read are in there). Since qialike lets you choose among 62 providers, **which
+  contents the agent read are in there). Since qialike lets you choose among 64 providers, **which
   privacy and retention policy applies depends on who you chose**; qialike cannot make promises on
   their behalf — check the provider you selected.
 - **The harness's feedback-gated telemetry**: the composed profile mounts `session-telemetry-otel`
@@ -725,7 +726,7 @@ your personal one. Enabling or disabling a built-in row needs no command either:
 ### Provider catalogue and reasoning-effort declarations
 
 `/models` → `＋ Add provider` lists **every known provider** — the self-hosted adapter's built-in
-templates plus the loadable gateway sub-plugins, **58 in all** (57 template entries plus the
+templates plus the loadable gateway sub-plugins, **64 in all** (63 template entries plus the
 built-in `deepseek-official` endpoint). Two groups come from **loadable sub-plugins**, all enabled
 by default and unloadable as a whole: write the corresponding switch in `qialike.json` and the
 templates and already-configured routes both leave `/models` and the adapter.
@@ -739,7 +740,7 @@ templates and already-configured routes both leave `/models` and the adapter.
 Most speak the OpenAI-compatible protocol; Anthropic and MiniMax use their native Messages
 protocol. The official
 DeepSeek endpoint is not in the template
-catalogue — the built-in `deepseek-official` default route serves it (3 models, ready with no
+catalogue — the built-in `deepseek-official` default route serves it (4 models, ready with no
 configuration). No shipped row asks you for an endpoint any more: `google-vertex`, `databricks`,
 `snowflake-cortex`, `cloudflare-ai-gateway` and `azure` shipped an empty `baseURL` and were removed
 from the catalogue in 0.16.1 — add such a deployment as a custom provider instead (that route is
@@ -751,7 +752,7 @@ its URL carries your own account id.
 are absent, and so is any provider whose own catalogue resells a foreign model — `qiniu-ai` is
 withheld WHOLE rather than shown with its 30 foreign rows removed, whatever the aggregator's own
 region. Traditional Chinese (`zh_TW`, `zh_HK`, `zh_MO`, `zh-Hant`) does not count as mainland, and
-neither does any other language: those machines keep all 58 providers and every model. **Your own
+neither does any other language: those machines keep all 64 providers and every model. **Your own
 configuration is never scoped** — a route or model list you wrote yourself in `qialike.json`
 (`llm.providers`, including a self-hosted endpoint or your own model names) keeps working, models
 included. If the guess is wrong, override it: `QIALIKE_REGION=cn|global` for one run, or

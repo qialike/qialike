@@ -18,28 +18,10 @@
         "maxTokens": 32000
       },
       {
-        "id": "deepseek-r1-0528",
-        "name": "deepseek-r1-0528",
-        "contextWindow": 128000,
-        "maxTokens": 32000
-      },
-      {
-        "id": "deepseek-r1",
-        "name": "deepseek-r1",
-        "contextWindow": 128000,
-        "maxTokens": 32000
-      },
-      {
         "id": "doubao-1.5-pro-32k",
         "name": "doubao-1.5-pro-32k",
         "contextWindow": 128000,
         "maxTokens": 12000
-      },
-      {
-        "id": "doubao-1.5-thinking-pro",
-        "name": "doubao-1.5-thinking-pro",
-        "contextWindow": 128000,
-        "maxTokens": 16000
       },
       {
         "id": "doubao-1.5-vision-pro",
@@ -150,24 +132,6 @@
         "maxTokens": 32768
       },
       {
-        "id": "deepseek/deepseek-v3.1-terminus-thinking",
-        "name": "deepseek/deepseek-v3.1-terminus-thinking",
-        "contextWindow": 128000,
-        "maxTokens": 32000
-      },
-      {
-        "id": "deepseek/deepseek-v3.1-terminus",
-        "name": "deepseek/deepseek-v3.1-terminus",
-        "contextWindow": 128000,
-        "maxTokens": 32000
-      },
-      {
-        "id": "deepseek/deepseek-v3.2-exp",
-        "name": "deepseek/deepseek-v3.2-exp",
-        "contextWindow": 128000,
-        "maxTokens": 32000
-      },
-      {
         "id": "deepseek/deepseek-v3.2-exp-thinking",
         "name": "deepseek/deepseek-v3.2-exp-thinking",
         "contextWindow": 128000,
@@ -230,6 +194,12 @@
         "name": "nvidia/nemotron-3-ultra-550b-a55b0-free",
         "contextWindow": 1000000,
         "maxTokens": 128000
+      },
+      {
+        "id": "moonshotai/kimi-k3-free",
+        "name": "moonshotai/kimi-k3-free",
+        "contextWindow": 1048576,
+        "maxTokens": 1048576
       },
       {
         "id": "z-ai/glm-5.1",
@@ -393,21 +363,110 @@
         "maxTokens": 256000
       },
       {
-        "id": "moonshotai/kimi-k3-free",
-        "name": "moonshotai/kimi-k3-free",
+        "id": "qwen/qwen3.8-omni-flash",
+        "name": "qwen/qwen3.8-omni-flash",
+        "contextWindow": 1000000,
+        "maxTokens": 131072
+      },
+      {
+        "id": "deepseek/deepseek-v4.1-flash-1017",
+        "name": "deepseek/deepseek-v4.1-flash-1017",
+        "contextWindow": 1000000,
+        "maxTokens": 384000
+      },
+      {
+        "id": "minimax/minimax-m3.1-flash",
+        "name": "minimax/minimax-m3.1-flash",
+        "contextWindow": 1000000,
+        "maxTokens": 512000
+      },
+      {
+        "id": "qiniu/conatus-free",
+        "name": "qiniu/conatus-free",
+        "contextWindow": 1000000,
+        "maxTokens": 128000
+      },
+      {
+        "id": "moonshotai/kimi-k3.1-pro",
+        "name": "moonshotai/kimi-k3.1-pro",
         "contextWindow": 1048576,
         "maxTokens": 1048576
       },
       {
-        "id": "doubao-seed-2.0-code",
-        "name": "doubao-seed-2.0-code",
-        "contextWindow": 256000,
+        "id": "moonshotai/kimi-k3.1-pro-highspeed",
+        "name": "moonshotai/kimi-k3.1-pro-highspeed",
+        "contextWindow": 1048576,
+        "maxTokens": 1048576
+      },
+      {
+        "id": "tencent/hy4",
+        "name": "tencent/hy4",
+        "contextWindow": 1000000,
+        "maxTokens": 64000
+      },
+      {
+        "id": "sensenova/sensenova-6.8-flash",
+        "name": "sensenova/sensenova-6.8-flash",
+        "contextWindow": 1048576,
+        "maxTokens": 131072
+      },
+      {
+        "id": "sensenova/sensenova-6.8-flash-lite",
+        "name": "sensenova/sensenova-6.8-flash-lite",
+        "contextWindow": 262144,
+        "maxTokens": 65536
+      },
+      {
+        "id": "qwen/qwen4-max",
+        "name": "qwen/qwen4-max",
+        "contextWindow": 1000000,
+        "maxTokens": 393000
+      },
+      {
+        "id": "tencent/hy4-flash",
+        "name": "tencent/hy4-flash",
+        "contextWindow": 1000000,
+        "maxTokens": 64000
+      },
+      {
+        "id": "z-ai/glm-5.4",
+        "name": "z-ai/glm-5.4",
+        "contextWindow": 1000000,
         "maxTokens": 128000
+      },
+      {
+        "id": "z-ai/glm-5.3-flashx",
+        "name": "z-ai/glm-5.3-flashx",
+        "contextWindow": 1000000,
+        "maxTokens": 128000
+      },
+      {
+        "id": "stepfun/step-5",
+        "name": "stepfun/step-5",
+        "contextWindow": 1000000,
+        "maxTokens": 65536
+      },
+      {
+        "id": "minimax/minimax-m4",
+        "name": "minimax/minimax-m4",
+        "contextWindow": 1000000
       },
       {
         "id": "doubao-seed-2.0-pro",
         "name": "doubao-seed-2.0-pro",
         "contextWindow": 256000,
+        "maxTokens": 128000
+      },
+      {
+        "id": "z-ai/glm-5",
+        "name": "z-ai/glm-5",
+        "contextWindow": 200000,
+        "maxTokens": 128000
+      },
+      {
+        "id": "minimax/minimax-m2.5",
+        "name": "minimax/minimax-m2.5",
+        "contextWindow": 204800,
         "maxTokens": 128000
       },
       {
@@ -417,40 +476,16 @@
         "maxTokens": 128000
       },
       {
-        "id": "MiniMax-M1",
-        "name": "MiniMax-M1",
-        "contextWindow": 1000000,
-        "maxTokens": 80000
+        "id": "doubao-seed-2.0-code",
+        "name": "doubao-seed-2.0-code",
+        "contextWindow": 256000,
+        "maxTokens": 128000
       },
       {
         "id": "doubao-seed-2.0-mini",
         "name": "doubao-seed-2.0-mini",
         "contextWindow": 256000,
         "maxTokens": 32000
-      },
-      {
-        "id": "minimax/minimax-m2",
-        "name": "minimax/minimax-m2",
-        "contextWindow": 200000,
-        "maxTokens": 128000
-      },
-      {
-        "id": "moonshotai/kimi-k2.5",
-        "name": "moonshotai/kimi-k2.5",
-        "contextWindow": 256000,
-        "maxTokens": 256000
-      },
-      {
-        "id": "minimax/minimax-m2.5",
-        "name": "minimax/minimax-m2.5",
-        "contextWindow": 204800,
-        "maxTokens": 128000
-      },
-      {
-        "id": "minimax/minimax-m2.7",
-        "name": "minimax/minimax-m2.7",
-        "contextWindow": 204800,
-        "maxTokens": 128000
       },
       {
         "id": "doubao-seed-2.0-lite",
@@ -463,6 +498,18 @@
         "name": "qwen3.5-397b-a17b",
         "contextWindow": 256000,
         "maxTokens": 64000
+      },
+      {
+        "id": "minimax/minimax-m2.7",
+        "name": "minimax/minimax-m2.7",
+        "contextWindow": 204800,
+        "maxTokens": 128000
+      },
+      {
+        "id": "MiniMax-M1",
+        "name": "MiniMax-M1",
+        "contextWindow": 1000000,
+        "maxTokens": 80000
       },
       {
         "id": "qwen-max-2025-01-25",
@@ -483,10 +530,16 @@
         "maxTokens": 64000
       },
       {
-        "id": "qwen3-30b-a3b-instruct-2507",
-        "name": "qwen3-30b-a3b-instruct-2507",
-        "contextWindow": 128000,
-        "maxTokens": 32000
+        "id": "qwen3-max",
+        "name": "qwen3-max",
+        "contextWindow": 262144,
+        "maxTokens": 65536
+      },
+      {
+        "id": "minimax/minimax-m2",
+        "name": "minimax/minimax-m2",
+        "contextWindow": 200000,
+        "maxTokens": 128000
       },
       {
         "id": "minimax/minimax-m2.1",
@@ -495,16 +548,22 @@
         "maxTokens": 128000
       },
       {
-        "id": "z-ai/glm-5",
-        "name": "z-ai/glm-5",
-        "contextWindow": 200000,
-        "maxTokens": 128000
+        "id": "moonshotai/kimi-k2.5",
+        "name": "moonshotai/kimi-k2.5",
+        "contextWindow": 256000,
+        "maxTokens": 256000
       },
       {
-        "id": "qwen3-max",
-        "name": "qwen3-max",
-        "contextWindow": 262144,
-        "maxTokens": 65536
+        "id": "qwen3-30b-a3b-instruct-2507",
+        "name": "qwen3-30b-a3b-instruct-2507",
+        "contextWindow": 128000,
+        "maxTokens": 32000
+      },
+      {
+        "id": "qwen/qwen3.5-plus",
+        "name": "qwen/qwen3.5-plus",
+        "contextWindow": 1000000,
+        "maxTokens": 64000
       },
       {
         "id": "qwen/qwen3.6-plus",
@@ -513,10 +572,40 @@
         "maxTokens": 64000
       },
       {
-        "id": "qwen/qwen3.5-plus",
-        "name": "qwen/qwen3.5-plus",
-        "contextWindow": 1000000,
-        "maxTokens": 64000
+        "id": "deepseek-r1-0528",
+        "name": "deepseek-r1-0528",
+        "contextWindow": 128000,
+        "maxTokens": 32000
+      },
+      {
+        "id": "deepseek-r1",
+        "name": "deepseek-r1",
+        "contextWindow": 128000,
+        "maxTokens": 32000
+      },
+      {
+        "id": "doubao-1.5-thinking-pro",
+        "name": "doubao-1.5-thinking-pro",
+        "contextWindow": 128000,
+        "maxTokens": 16000
+      },
+      {
+        "id": "deepseek/deepseek-v3.1-terminus-thinking",
+        "name": "deepseek/deepseek-v3.1-terminus-thinking",
+        "contextWindow": 128000,
+        "maxTokens": 32000
+      },
+      {
+        "id": "deepseek/deepseek-v3.1-terminus",
+        "name": "deepseek/deepseek-v3.1-terminus",
+        "contextWindow": 128000,
+        "maxTokens": 32000
+      },
+      {
+        "id": "deepseek/deepseek-v3.2-exp",
+        "name": "deepseek/deepseek-v3.2-exp",
+        "contextWindow": 128000,
+        "maxTokens": 32000
       },
       {
         "id": "claude-3.5-haiku",
