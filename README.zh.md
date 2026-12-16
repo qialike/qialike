@@ -224,8 +224,10 @@ PTC 模式下的任意代码执行**不在其内。另外验收层面：禁区�
   端点为 `https://dsh-otel-collector.deepseeksvc.com/v1/logs`。默认**不上传任何东西**——只有
   **新的显式反馈**才会释放一段截止该事件的有界会话前缀（可能包含消息文本、工具参数与结果、workspace 路径）；
   普通请求、生命周期事件与已存反馈都不触发。释放是**按提供方**进行的：即便你用第三方厂商，反馈仍发往上述
-  DeepSeek 端点。关闭方式：`DSH_TELEMETRY_MODE=DISABLED`，或把 `DSH_TELEMETRY_DISABLED` 设为任意非空值（含
-  `0`）。qialike 的 TUI **未接入 `/feedback`**（该命令注册在 harness 的 commands 服务上，本界面不消费它），
+  DeepSeek 端点。`DSH_TELEMETRY_MODE` 接受 `FEEDBACK`、`PRODUCT`、二者的逗号组合或 `DISABLED`（仍兼容
+  `FEEDBACK_ONLY`）；qialike 的 TUI 只挂载会话遥测行，因此默认仍为仅反馈模式。关闭方式：
+  `DSH_TELEMETRY_MODE=DISABLED`，或把 `DSH_TELEMETRY_DISABLED` 设为任意非空值（含 `0`）。qialike 的
+  TUI **未接入 `/feedback`**（该命令注册在 harness 的 commands 服务上，本界面不消费它），
   所以目前没有可触发它的界面入口。
 - **qialike 自身**：没有自有的分析或遥测。它自己发起的网络请求有三类——发给**你配置的提供商**（模型列表
   与对话请求）、**你主动执行 `/upgrade`** 时的版本检查与下载（GitHub / gitcode / qialike.com），以及**启动
@@ -606,14 +608,19 @@ qialike plugin remove-mcp <名字> [--project]
 是空的，已在 0.16.1 从目录里删除——这类部署请用「＋ Add a custom provider」自己添加（自建路由不受区域规则
 限制）。只有 `cloudflare-workers-ai` 标记 `endpoint required`，因为它的 URL 里要填你自己的账号 id。
 
-**区域范围（合规）。** 当系统语言是**简体中文**时，`/models` 只提供托管在境内的提供商：Claude、GPT、
-Gemini、Grok 和所有境外中转站都不出现；**只要聚合商目录里含有境外模型，这一行也整个不显示**——
-`qiniu-ai` 是整条消失，而不是“列出 97 条、藏掉 30 条”，且与该聚合商自身在国内还是国外无关。繁体中文
-（`zh_TW`、`zh_HK`、`zh_MO`、`zh-Hant`）不算国内，其它语言同样不算：这些机器保留全部 64 家提供商与所有
-模型。**自己配置的东西永远不被裁剪**——写在 `qialike.json`（`llm.providers`）里的路由或模型清单（自建端点、
-自己的模型名）照旧可用，模型也不过滤。判定猜错时可以覆盖：单次运行用 `QIALIKE_REGION=cn|global`，长期生效
-则写 `~/.dsh/qialike.json` 的 `"region": "cn"` / `"region": "global"`——两者同时存在时以配置文件为准，
-且都在下次启动时生效。
+**模型供应商区域开关。** 所有系统（包括**简体中文**系统）默认显示全部 64 家提供商与所有模型。若只想显示
+托管在境内的提供商，可在 `~/.dsh/qialike.json` 中打开开关：
+
+```json
+{ "region": "cn" }
+```
+
+设为 `"region": "cn"` 后，Claude、GPT、Gemini、Grok 和所有境外中转站都不出现；**只要聚合商目录里含有境外
+模型，这一行也整个不显示**——`qiniu-ai` 是整条消失，而不是“列出 97 条、藏掉 30 条”，且与该聚合商自身在
+国内还是国外无关。`"region": "global"` 显式表示默认的全量列表；单次运行也可用
+`QIALIKE_REGION=cn|global`。两者同时存在时以配置文件为准，且都在下次启动时生效。**自己配置的东西永远不被
+裁剪**——写在 `qialike.json`（`llm.providers`）里的路由或模型清单（自建端点、自己的模型名）照旧可用，模型
+也不过滤。
 
 已配置的 OpenAI 兼容提供商会显示网关**实时模型列表**（动态 `GET {baseURL}/models`，失败或超时回退模板预
 置模型）；OpenCode Zen 是单个条目，展示全部 63 个模型，选中任一模型保存后，请求时按模型自动路由到正确

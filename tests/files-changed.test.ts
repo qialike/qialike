@@ -157,7 +157,7 @@ describe('filesChangedLine: the row itself', () => {
  * The event shapes below are copied from records a real log carries (verified in
  * `~/.dsh/sessions/.../session.v3.jsonl.zstd`):
  *   tool/call   → {turn, step, callId, name, arguments}
- *   tool/result → {turn, step, message:{source:{kind:'tool',callId}, content:[{isError}]}}
+ *   tool/result → {turn, step, message:{role:'tool', source:{kind:'tool',callId}, toolCallId, isError, content:[...]}}
  *   turn/end    → {turn, reason:{kind}}
  * Only the fields the fold reads are filled in.
  */
@@ -171,10 +171,12 @@ const result = (turn: number, seq: number, callId: string, isError = false): unk
   data: {
     turn, step: 1,
     message: {
+      role: 'tool',
       source: { kind: 'tool', callId },
-      // The real block is a `tool-result` wrapper whose nested content carries
-      // the text; `toolResultDisplay` reads `isError` only from this type.
-      content: [{ type: 'tool-result', toolCallId: callId, content: [{ type: 'text', text: 'ok' }], isError }],
+      toolCallId: callId,
+      isError,
+      // Session format v4: first-class tool-role result with top-level blocks.
+      content: [{ type: 'text', text: 'ok' }],
     },
   },
 })

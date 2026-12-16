@@ -33,10 +33,12 @@ describe('the read-before-write fence is held by this composition', () => {
     expect(PATCH).toMatch(/^- id: fs-observation-policy\n\s+disabled: false\s*$/m)
   })
 
-  test('apply_patch is never switched on — it is the same unread write by another name', () => {
-    // `tool-fs` may be overridden for other reasons (read limits, write/edit toggles),
-    // so the assertion is about the one field rather than about the row.
+  test('apply_patch is explicitly off, never switched on — same unread write by another name', () => {
+    // Harness 0.2.3 made `applyPatch` default to the resolved `edit` value, so
+    // an absent override is NOT off. The composition must state false explicitly
+    // (and never true): apply_patch applies hunks on context match alone.
     expect(PATCH, 'apply_patch applies hunks on context match alone')
       .not.toMatch(/applyPatch:\s*true/)
+    expect(PATCH).toMatch(/^- id: tool-fs\n\s+config:\n\s+applyPatch: false\s*$/m)
   })
 })

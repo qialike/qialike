@@ -20,6 +20,7 @@
       "@deepseek-ai/dsh-sandbox": ["../deepseek-harness/packages/sandbox/sandbox/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-sandbox-policy": ["../deepseek-harness/packages/sandbox/sandbox-policy/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session": ["../deepseek-harness/packages/core/session/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session/types": ["../deepseek-harness/packages/core/session/lib/types/types.d.ts"],
       "@deepseek-ai/dsh-session-title": ["../deepseek-harness/packages/session/session-title/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-settings": ["../deepseek-harness/packages/settings/settings/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-tools": ["../deepseek-harness/packages/core/tools/lib/types/index.d.ts"],

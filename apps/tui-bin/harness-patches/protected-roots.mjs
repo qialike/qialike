@@ -228,13 +228,13 @@ export function policyEdits() {
 }
 
 /**
- * The edits for `dsh-sandbox-local/lib/index.js`.
- *
- * `protectedRoots(policy)` is the one helper both profile builders call, so the
- * existence filter (and its reason) cannot drift between bwrap and Seatbelt.
+ * The edits for `@deepseek-ai/dsh-util-bwrap` (harness 0.3.0 moved bwrap out of
+ * `dsh-sandbox-local` into its own package). `protectedRoots(policy)` filters
+ * to existing directories because a mask path that does not exist makes bwrap
+ * fail the whole invocation.
  * @returns the edits, in order.
  */
-export function sandboxLocalEdits() {
+export function bwrapEdits() {
     const helper = [
         '/**',
         ` * ${PROTECTED_SANDBOX_MARKER}: helper — the protected roots that`,
@@ -263,13 +263,19 @@ export function sandboxLocalEdits() {
     ].join('\n');
     return [
         {
+            name: 'bwrap fs import',
+            marker: `${PROTECTED_SANDBOX_MARKER}: fs import`,
+            anchor: 'import { workspaceWritableRoots } from "@deepseek-ai/dsh-sandbox";',
+            text: `import { statSync } from "node:fs"; // ${PROTECTED_SANDBOX_MARKER}: fs import\nimport { workspaceWritableRoots } from "@deepseek-ai/dsh-sandbox";`,
+        },
+        {
             // Inserted ABOVE the builder's JSDoc, not between the doc and the
             // function: the anchor includes the doc's first line so the helper
             // cannot orphan it.
             name: 'bwrap helper',
             marker: `${PROTECTED_SANDBOX_MARKER}: helper`,
-            anchor: '/**\n* Build the bwrap profile arguments for one file-effect policy.',
-            text: `${helper}/**\n* Build the bwrap profile arguments for one file-effect policy.`,
+            anchor: '/**\n* Build the Bubblewrap profile arguments for one file-effect policy: a\n* read-only host root,',
+            text: `${helper}/**\n* Build the Bubblewrap profile arguments for one file-effect policy: a\n* read-only host root,`,
         },
         {
             // AFTER the writable bind, never before: a bind of a parent covers an
@@ -294,6 +300,41 @@ export function sandboxLocalEdits() {
                 '\t// harness reports a sandbox denial rather than an I/O error.',
                 `\tfor (const root of protectedRoots(policy)) args.push("--tmpfs", root, "--remount-ro", root); // ${PROTECTED_SANDBOX_MARKER}: bwrap`,
             ].join('\n'),
+        },
+    ];
+}
+
+export function sandboxLocalEdits() {
+    const helper = [
+        '/**',
+        ` * ${PROTECTED_SANDBOX_MARKER}: helper — the protected roots that`,
+        ' * currently exist as directories, and nothing else.',
+        ' *',
+        ' * Only EXISTING directories are returned: Seatbelt evaluates a deny over a',
+        ' * path that may have been deleted, so the same existence filter bwrap uses',
+        ' * is kept here for the shared profile builder.',
+        ' * @param policy - the resolved file-effect policy.',
+        ' * @returns the canonical protected directories that currently exist.',
+        ' */',
+        'function protectedRoots(policy) {',
+        '\tconst roots = policy.protectedRoots;',
+        '\tif (!Array.isArray(roots)) return [];',
+        '\treturn roots.filter((root) => {',
+        '\t\ttry {',
+        '\t\t\treturn statSync(root).isDirectory();',
+        '\t\t} catch {',
+        '\t\t\treturn false;',
+        '\t\t}',
+        '\t});',
+        '}',
+        '',
+    ].join('\n');
+    return [
+        {
+            name: 'seatbelt helper',
+            marker: `${PROTECTED_SANDBOX_MARKER}: helper`,
+            anchor: '/**\n* Build the Landlock launcher grants for one file-effect policy.',
+            text: `${helper}/**\n* Build the Landlock launcher grants for one file-effect policy.`,
         },
         {
             // Seatbelt DOES have a deny rule, and it is the only rung that can
@@ -377,6 +418,7 @@ export function patchProtectedRoots({ root, dirs, readFile, writeFile, log = () 
     const targets = [
         { file: dirs?.policy ?? `${root}/-deepseek-ai-dsh-sandbox-policy/lib/index.js`, edits: policyEdits() },
         { file: dirs?.sandboxLocal ?? `${root}/-deepseek-ai-dsh-sandbox-local/lib/index.js`, edits: sandboxLocalEdits() },
+        { file: dirs?.bwrap ?? `${root}/-deepseek-ai-dsh-util-bwrap/lib/index.js`, edits: bwrapEdits() },
     ];
     for (const { file } of targets) assertNotUpstream(file);
     const changed = [];

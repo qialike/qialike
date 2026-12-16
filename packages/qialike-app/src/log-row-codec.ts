@@ -3,8 +3,8 @@
  *
  * Why a copy lives HERE: the harness removed this vocabulary from its storage
  * layer in the 0.1.5 format rework — `@deepseek-ai/dsh-session/chunk-rows` and
- * `decodeStorageRecord()` are gone, the current writer (v3) stores one event per
- * row, and the replacement (`sessionFormatCatalog.createRestore`) migrates a
+ * `decodeStorageRecord()` are gone, the current writer (v3/v4) stores one event
+ * per row, and the replacement (`sessionFormatCatalog.createRestore`) migrates a
  * WHOLE file in order. The logs already on disk were written as v0/v1 though,
  * and the frame reader's whole value is that it reads a *window* of a giant log
  * without materializing the rest. A packed row is self-contained (`seq0` + a
@@ -168,7 +168,7 @@ export function expandPackedRow(row: PackedRow): DurableEvent[] {
  *
  * This is the ONLY format-dependent step in the frame reader, and it is
  * deliberately tag-based rather than version-based:
- * - a row carrying a numeric `seq` is one current-format event (v2/v3);
+ * - a row carrying a numeric `seq` is one current-format event (v2/v3/v4);
  * - a row tagged `*-chunks` is a packed v0/v1 run and expands to N events;
  * - anything else (the header line, metadata) holds no event slot.
  * @param line - one JSONL record (without its newline).

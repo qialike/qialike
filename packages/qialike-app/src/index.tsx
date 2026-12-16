@@ -221,7 +221,7 @@ const PROTECTED_PROVIDER_ROUTES: ReadonlySet<string> = new Set(QIALIKE_BEE_ROUTE
 // imports). The event is emitted at runtime by the bundled tool-todo plugin;
 // SessionEventMap is merge-extensible by design (see @deepseek-ai/dsh-session),
 // so declare the merge here with the transcript's own step shape.
-declare module '@deepseek-ai/dsh-session' {
+declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     'todo/write': { todos: StepItem[] }
   }
@@ -6013,14 +6013,16 @@ function capToolArgs(argsRaw: string): string {
 }
 
 /** Extract the display text and error flag from a `tool/result` message.
- *  Outputs arrive as nested `tool-result` blocks (`content[]` each holding
- *  inner `text` blocks and an `isError` flag); plain top-level text blocks are
- *  tolerated. Live and resumed (fold) paths share this, so both agree. */
-function toolResultDisplay(message: { content?: unknown } | undefined): { text: string; error: boolean } {
+ *  Session format v4 (harness 0.3.0) makes the result a first-class tool-role
+ *  message: top-level `text` blocks plus `message.isError`. Legacy v3 logs put
+ *  the text and flag inside a nested `tool-result` block instead; both shapes
+ *  are tolerated, and live and resumed (fold) paths share this helper so they
+ *  always agree. */
+function toolResultDisplay(message: { content?: unknown; isError?: unknown } | undefined): { text: string; error: boolean } {
   const content = message?.content
-  if (!Array.isArray(content)) return { text: '', error: false }
+  if (!Array.isArray(content)) return { text: '', error: message?.isError === true }
   let text = ''
-  let error = false
+  let error = message?.isError === true
   for (const block of content) {
     if (block === null || typeof block !== 'object') continue
     const b = block as { type?: unknown; content?: unknown; isError?: unknown }

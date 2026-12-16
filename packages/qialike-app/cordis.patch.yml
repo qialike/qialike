@@ -28,26 +28,21 @@
 # surfaces honour. `DSH_TOOLS_MODE=ptc` selects it; anything else (including
 # unset, and the `both` a deployment may still carry) keeps the native executor.
 #
-# PRESENTATION IS EXECUTOR-OWNED NOW (harness 0.2.2), so the rows are the WHOLE
-# switch — and writing `mode` would be fatal, not redundant.
+# PRESENTATION IS REGISTRY-OWNED NOW (harness 0.3.0 renamed the rows), so the rows
+# are the WHOLE switch — and writing `mode` would be fatal, not redundant.
 # `@deepseek-ai/dsh-tools` no longer chooses a presentation: `tools.config.mode` is
-# `z.never()` ("Removed. Mount a native or PTC tool executor instead"), and the two
-# executors were split out of it into rows the base bundle mounts. The PTC executor
-# registers `run_code` plus the "only run_code is callable" prompt section itself,
-# so mounting it IS the presentation.
+# `z.never()` ("Removed. Mount a native or PTC tool registry instead"), and the two
+# registries are split into rows the base bundle mounts. The PTC registry registers
+# `run_code` plus the "only run_code is callable" prompt section itself, so
+# mounting it IS the presentation.
 #
-# That settles an argument this file has now had twice, in opposite directions:
-#   * 0.12.0 dropped the `mode` write because the checkout it read had `z.never()`;
-#   * 0.13.0 put it back, because the released 0.2.1-rc.* tags still had
-#     `mode: z.union(['native','ptc'])` and rows alone left the model on a native
-#     catalog. (On those tags the executor rows qialike flipped did not exist in the
-#     base patch at all — the transport lived inside `dsh-tools`.)
-# 0.2.2 ships both halves of that story at once: real executor rows AND `z.never()`.
-# So: rows only. Anything in `config` here would take the whole tools row down at
-# boot ("invalid config: $.mode"), which is the failure 0.12.0 hit.
-- id: tool-executor-native
+# 0.3.0 renamed `tool-executor-native` / `tool-executor-ptc` to
+# `tool-registry-native` / `tool-registry-ptc`; a stale id would make the patch fail
+# to find its row at load. Rows only: anything in `config` here would take the whole
+# tools row down at boot ("invalid config: $.mode").
+- id: tool-registry-native
   disabled: !!js "process.env.DSH_TOOLS_MODE === 'ptc'"
-- id: tool-executor-ptc
+- id: tool-registry-ptc
   disabled: !!js "process.env.DSH_TOOLS_MODE !== 'ptc'"
 
 # The web surface groups sessions under a Workspace (workspaceId); the TUI
@@ -153,10 +148,17 @@
 - id: fs-observation-policy
   disabled: false
 
-# `apply_patch` is NOT enabled. The base ships `applyPatch: false` and qialike leaves
-# it that way: the tool applies hunks on context match alone, which is exactly the
-# unread-write this file just opted back out of. Turning it on inside a read-before-
-# write deployment would hand the model a way around the fence.
+# Keep `apply_patch` off: 0.3.0 defaults it to `edit` (true), and it writes on
+# context match alone without the read-before-write observation guard.
+- id: tool-fs
+  config:
+    applyPatch: false
+
+# `apply_patch` is NOT enabled. Harness 0.3.0 made `tool-fs.applyPatch` default to
+# the resolved `edit` value, so leaving it unset would turn it ON (the base row
+# states no applyPatch). The tool applies hunks on context match alone, which is
+# exactly the unread-write this file just opted back out of; state false explicitly
+# so the fence cannot drift with an upstream default.
 
 - insert:
     # Gives the model the `ask_user_question` tool, which asks the user for a

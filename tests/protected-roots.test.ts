@@ -31,6 +31,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  bwrapEdits,
   patchProtectedRoots,
   policyEdits,
   PROTECTED_POLICY_MARKER,
@@ -46,23 +47,26 @@ const BUILD = readFileSync(join(REPO, 'apps', 'tui-bin', 'build.mjs'), 'utf8')
 const HARNESS = process.env.DSH_HARNESS ?? join(REPO, '..', 'deepseek-harness')
 const POLICY_LIB = join(HARNESS, 'packages', 'sandbox', 'sandbox-policy', 'lib', 'index.js')
 const LOCAL_LIB = join(HARNESS, 'packages', 'sandbox', 'sandbox-local', 'lib', 'index.js')
-const PRISTINE = existsSync(POLICY_LIB) && existsSync(LOCAL_LIB)
+const BWRAP_LIB = join(HARNESS, 'packages', 'util', 'bwrap', 'lib', 'index.js')
+const PRISTINE = existsSync(POLICY_LIB) && existsSync(LOCAL_LIB) && existsSync(BWRAP_LIB)
 
-/** The patched pair, from the real sources. */
-function patched(): { policy: string; local: string } {
+/** The patched trio, from the real sources. */
+function patched(): { policy: string; local: string; bwrap: string } {
   let policy = readFileSync(POLICY_LIB, 'utf8')
   let local = readFileSync(LOCAL_LIB, 'utf8')
+  let bwrap = readFileSync(BWRAP_LIB, 'utf8')
   const changed = patchProtectedRoots({
-    dirs: { policy: 'policy.js', sandboxLocal: 'local.js' },
-    readFile: (file: string) => (file === 'policy.js' ? policy : local),
+    dirs: { policy: 'policy.js', sandboxLocal: 'local.js', bwrap: 'bwrap.js' },
+    readFile: (file: string) => (file === 'policy.js' ? policy : file === 'bwrap.js' ? bwrap : local),
     writeFile: (file: string, text: string) => {
       if (file === 'policy.js') policy = text
+      else if (file === 'bwrap.js') bwrap = text
       else local = text
     },
     log: () => {},
   })
-  expect(changed.length).toBe(2)
-  return { policy, local }
+  expect(changed.length).toBe(3)
+  return { policy, local, bwrap }
 }
 
 describe('the anchors', () => {
@@ -70,6 +74,7 @@ describe('the anchors', () => {
     for (const [file, edits] of [
       [POLICY_LIB, policyEdits()],
       [LOCAL_LIB, sandboxLocalEdits()],
+      [BWRAP_LIB, bwrapEdits()],
     ] as const) {
       const source = readFileSync(file, 'utf8')
       for (const edit of edits) {
@@ -98,17 +103,17 @@ describe('applying the patch', () => {
   })
 
   test.skipIf(!PRISTINE)('bwrap masks ONLY after the writable-root bind, and only existing directories', () => {
-    const { local } = patched()
-    expect(local).toContain(PROTECTED_SANDBOX_MARKER)
-    const bind = local.indexOf('for (const root of workspaceWritableRoots(policy)) args.push("--bind", root, root);')
-    const mask = local.indexOf('args.push("--tmpfs", root, "--remount-ro", root)')
+    const { bwrap } = patched()
+    expect(bwrap).toContain(PROTECTED_SANDBOX_MARKER)
+    const bind = bwrap.indexOf('for (const root of workspaceWritableRoots(policy)) args.push("--bind", root, root);')
+    const mask = bwrap.indexOf('args.push("--tmpfs", root, "--remount-ro", root)')
     expect(bind, 'the writable-root bind is in the output').toBeGreaterThan(-1)
     expect(mask, 'and so is the mask').toBeGreaterThan(-1)
     // THE hazard: bwrap applies later mounts on top, so a mask emitted before the
     // workspace bind is covered by it and the directory leaks.
     expect(mask, 'the mask follows the bind').toBeGreaterThan(bind)
     // A mask path that does not exist fails the WHOLE bwrap invocation.
-    expect(local).toContain('return statSync(root).isDirectory()')
+    expect(bwrap).toContain('return statSync(root).isDirectory()')
   })
 
   test.skipIf(!PRISTINE)('Seatbelt denies read AND write after the allow rules', () => {
@@ -133,8 +138,8 @@ describe('applying the patch', () => {
   test.skipIf(!PRISTINE)('a second run is a no-op, so a rebuild cannot double-apply', () => {
     const once = patched()
     const changed = patchProtectedRoots({
-      dirs: { policy: 'policy.js', sandboxLocal: 'local.js' },
-      readFile: (file: string) => (file === 'policy.js' ? once.policy : once.local),
+      dirs: { policy: 'policy.js', sandboxLocal: 'local.js', bwrap: 'bwrap.js' },
+      readFile: (file: string) => (file === 'policy.js' ? once.policy : file === 'bwrap.js' ? once.bwrap : once.local),
       writeFile: () => { throw new Error('a second run must not write') },
       log: () => {},
     })
@@ -143,19 +148,20 @@ describe('applying the patch', () => {
 
   test.skipIf(!PRISTINE)('a moved anchor throws rather than shipping a half-patched file', () => {
     // The revision this guards against: upstream changes what the profile binds,
-    // so the 4-line block the mask is anchored after no longer reads the same.
-    const pristine = readFileSync(LOCAL_LIB, 'utf8')
-    const local = pristine.replace(
+    // so the block the mask is anchored after no longer reads the same.
+    const pristine = readFileSync(BWRAP_LIB, 'utf8')
+    const bwrap = pristine.replace(
       '\tif (policy.mode === "workspace-write") {\n\t\targs.push("--tmpfs", "/tmp");',
       '\tif (policy.mode === "workspace-write") {\n\t\targs.push("--tmpfs", "/tmp", "--dir", "/run");',
     )
-    expect(local).not.toBe(pristine)
+    expect(bwrap).not.toBe(pristine)
     // Fixture paths, never the checkout: the upstream-write guard would (correctly)
     // fire first and this case would stop testing the anchors at all.
     const policyFixture = policyEdits().map((edit: { anchor: string }) => edit.anchor).join('')
+    const localFixture = sandboxLocalEdits().map((edit: { anchor: string }) => edit.anchor).join('')
     expect(() => patchProtectedRoots({
-      dirs: { policy: 'policy.js', sandboxLocal: 'local.js' },
-      readFile: (file: string) => (file === 'local.js' ? local : policyFixture),
+      dirs: { policy: 'policy.js', sandboxLocal: 'local.js', bwrap: 'bwrap.js' },
+      readFile: (file: string) => (file === 'bwrap.js' ? bwrap : file === 'local.js' ? localFixture : policyFixture),
       writeFile: () => {},
       log: () => {},
     })).toThrow(/anchor not found exactly once/)
@@ -188,18 +194,29 @@ describe('the upstream checkout is read-only', () => {
     })).toThrow(/upstream deepseek-harness checkout/)
   })
 
+  test.skipIf(!PRISTINE)('refuses a bwrap target inside the harness checkout', () => {
+    expect(() => patchProtectedRoots({
+      dirs: { bwrap: upstream('packages/util/bwrap/lib/index.js') },
+      readFile: () => '',
+      writeFile: () => { throw new Error('must not reach the writer') },
+      log: () => {},
+    })).toThrow(/upstream deepseek-harness checkout/)
+  })
+
   test('the vendored farm path is NOT mistaken for a checkout', () => {
     // The guard keys on `<checkout>/(packages|apps|vendor|native)/`; a farm path
     // is `<repo>/apps/tui-bin/x/...`, which must keep working.
     const vendored = join(REPO, 'apps', 'tui-bin', 'x', '-deepseek-ai-dsh-sandbox-policy', 'lib', 'index.js')
     expect(vendored).not.toContain(`${'deepseek-harness'}/packages`)
     const local = join(REPO, 'apps', 'tui-bin', 'x', 'local.js')
+    const bwrap = join(REPO, 'apps', 'tui-bin', 'x', 'bwrap.js')
     const fixtures: Record<string, string> = {
       [vendored]: policyEdits().map((edit: { anchor: string }) => edit.anchor).join(''),
       [local]: sandboxLocalEdits().map((edit: { anchor: string }) => edit.anchor).join(''),
+      [bwrap]: bwrapEdits().map((edit: { anchor: string }) => edit.anchor).join(''),
     }
     expect(() => patchProtectedRoots({
-      dirs: { policy: vendored, sandboxLocal: local },
+      dirs: { policy: vendored, sandboxLocal: local, bwrap },
       readFile: (file: string) => fixtures[file] ?? '',
       writeFile: () => {},
       log: () => {},
@@ -214,14 +231,13 @@ describe('which backends actually enforce the list', () => {
   // has no read-deny primitive (it drops to a Low-integrity restricted token and
   // grants WRITE on the workspace root), so it deliberately never sees the list.
   test.skipIf(!PRISTINE)('only the bwrap and Seatbelt builders consume protectedRoots', () => {
-    const { local } = patched()
-    // Three textual hits: the helper's own definition plus the two call sites.
-    const uses = local.split('protectedRoots(policy)').length - 1
-    expect(uses, 'the definition and exactly two consumers').toBe(3)
-    const bwrap = local.slice(local.indexOf('function bwrapProfileArgs'), local.indexOf('function landlockProfileArgs'))
-    expect(bwrap).toContain('protectedRoots(policy)')
-    // Order in the file is bwrap -> landlock -> seatbelt, so the Seatbelt body
-    // runs to the end of the profiles region.
+    const { local, bwrap } = patched()
+    // Two textual hits in each file: the helper's own definition plus its one
+    // consumer (bwrap lives in util-bwrap, Seatbelt in sandbox-local).
+    expect(bwrap.split('protectedRoots(policy)').length - 1, 'bwrap definition + one consumer').toBe(2)
+    expect(local.split('protectedRoots(policy)').length - 1, 'Seatbelt definition + one consumer').toBe(2)
+    const bwrapBody = bwrap.slice(bwrap.indexOf('function bwrapProfileArgs'))
+    expect(bwrapBody).toContain('protectedRoots(policy)')
     const seatbelt = local.slice(local.indexOf('function seatbeltProfileArgs'))
     expect(seatbelt).toContain('protectedRoots(policy)')
     // The ACL runner's argv builder must NOT silently start reading it without a
@@ -295,10 +311,10 @@ describe('a real bwrap run over the generated profile', () => {
   const bwrap = linux && spawnSync('bwrap', ['--version'], { encoding: 'utf8' }).status === 0
 
   test.skipIf(!bwrap || !PRISTINE)('masks a protected directory inside AND outside the workspace', () => {
-    const { local } = patched()
+    const { bwrap: bwrapSource } = patched()
     // The two functions are pure (they take the policy and read the filesystem),
     // so they can be lifted out and called without booting the provider.
-    const body = `${grabFunction(local, 'protectedRoots')}\n${grabFunction(local, 'bwrapProfileArgs')}\nreturn (policy) => bwrapProfileArgs(policy);`
+    const body = `${grabFunction(bwrapSource, 'protectedRoots')}\n${grabFunction(bwrapSource, 'bwrapProfileArgs')}\nreturn (policy) => bwrapProfileArgs(policy);`
     const profileFor = new Function('statSync', 'workspaceWritableRoots', body)(
       statSync,
       (policy: { workspaceRoot: string }) => [policy.workspaceRoot],

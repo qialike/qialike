@@ -115,14 +115,14 @@ export interface TuiConfig {
   /** Provider routes hidden from the /models first-level list (persisted). */
   hidden_providers?: string[]
   /**
-   * Which region this machine is treated as, when the system-language guess is wrong.
+   * Which region scope the provider catalogue uses.
    *
-   * `cn` offers the mainland providers only; `global` offers every provider and every
-   * model. Written here by hand it is a REMEDY (user call, 2026-11-26: "作为补救措施，
-   * 可以在全局配置文件中设置吗"), so qialike only ever READS it: the guess is what the
-   * app chose, and overwriting the user's correction would take the escape hatch away.
+   * `global` (the default) offers every provider and every model; `cn` offers the
+   * mainland providers only. Every machine defaults to all providers, including a
+   * Simplified Chinese system (user call, 2026-12-16); setting `"region": "cn"` here
+   * is the opt-in switch for a domestic-only list. QiaLike only ever READS this value.
    * The value is validated by `region.ts` (which also accepts `china` / `mainland` /
-   * `intl` / `world`), so an unrecognised spelling falls back to detection instead of
+   * `intl` / `world`), so an unrecognised spelling falls back to `global` instead of
    * scoping the directory down to the wrong list.
    */
   region?: 'cn' | 'global'

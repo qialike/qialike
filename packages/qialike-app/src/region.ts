@@ -11,32 +11,24 @@
  * sees everything.
  *
  * HOW "REGION" IS DECIDED — and what it deliberately is NOT.
- * The signal is the SYSTEM LANGUAGE being SIMPLIFIED CHINESE (user call, 2026-11-26:
- * "简体中文才算国内", restated the same day: "中国内地的用户的判定为系统电脑的语言为简体
- * 中文，繁体中文不算中国内地"). This is the same predicate `site-url.ts` uses for
- * choosing a site, and it deliberately EXCLUDES `zh_TW` / `zh_HK` / `zh_MO` /
- * `zh-Hant`: a Traditional-Chinese system counts as non-mainland and keeps every
- * provider and every model.
+ * DEFAULT: every machine sees every provider, regardless of its system language
+ * (user call, 2026-12-16: "中文简体系统，默认显示所有模型供应商"). The directory is
+ * shown complete unless the user explicitly elects to scope it.
  *
- * It is a choice between two imperfect signals:
- *   * language is what the person actually picked, and it needs no I/O — the same
- *     argument that made `site-url.ts` withdraw time-zone detection;
- *   * it is NOT location. An English-language system in Shanghai therefore gets the
- *     full list. That is accepted: such a user asked for English, and the two escape
- *     hatches below are one line away.
- * An IP geolocation lookup would be the accurate answer and is ruled out by this
- * repository's standing constraint that startup performs no network I/O
- * (`tests/startup-does-not-probe.test.ts` owns that property).
- *
- * TWO ESCAPE HATCHES, because a guess from a system locale WILL be wrong for someone.
- * The decision can be overridden by `QIALIKE_REGION` in the environment (one run) or
- * by `region` in the global config file `$DSH_HOME/qialike.json` (every run) — user
- * call, 2026-11-26: "作为补救措施，可以在全局配置文件中设置吗？当全局配置文件中有此项时，
- * /models 可显示所有的模型". The config file wins when both are present, matching the
+ * OPT-IN DOMESTIC-ONLY: the user can turn on a switch in the global config file
+ * `$DSH_HOME/qialike.json` — `"region": "cn"` — to show mainland-hosted providers
+ * only; `QIALIKE_REGION=cn` does the same for one run. `region: "global"` states the
+ * default explicitly. The config file wins when both are present, matching the
  * precedence `config.ts` documents for every other setting; an unrecognised value in
- * either place is IGNORED rather than pinned, so a typo cannot silently scope the
- * directory down to 18 rows. The setting is read once per run: changing it takes
- * effect on the next launch, like every other boot-time decision.
+ * either place is IGNORED rather than pinned (it falls back to the default global
+ * list), so a typo cannot silently scope the directory down to 18 rows. The setting
+ * is read once per run: changing it takes effect on the next launch, like every
+ * other boot-time decision.
+ *
+ * The system language is deliberately NOT consulted any more: Simplified Chinese
+ * systems used to be scoped to `cn` automatically, but that default hid every
+ * international provider from users who had not asked for it. Region scoping now
+ * happens only when the user sets `cn` explicitly.
  *
  * WHAT COUNTS AS OFFERABLE — THREE RULES, IN ORDER.
  *   1. THE ENDPOINT, NOT THE COMPANY. `alibaba` (dashscope-intl) and `alibaba-cn`
@@ -90,7 +82,6 @@
  */
 
 import { readRegionSetting } from './config.ts'
-import { runtimeLocale, systemLanguageIsSimplifiedChinese } from './site-url.ts'
 
 /** A machine's provider region. `cn` means mainland China, `global` everything else. */
 export type Region = 'cn' | 'global'
@@ -187,16 +178,16 @@ function parseRegionValue(value: unknown): Region | undefined {
  * Decide this machine's region from explicit inputs. PURE: it reads no file, so the
  * precedence below can be tested without a home directory.
  *
- * Precedence: config file value → environment → system language → `global`.
- * @param env - environment to read (`QIALIKE_REGION`, then the locale variables).
- * @param intlLocale - the runtime's locale; defaults to {@link runtimeLocale}.
+ * Precedence: config file value → environment → `global` (all providers). The system
+ * language is not consulted: Simplified Chinese systems now default to all providers
+ * like every other system.
+ * @param env - environment to read (`QIALIKE_REGION`).
  * @param configRegion - the raw `region` value from the global config file, when it
  *   has one; {@link region} passes {@link readRegionSetting} here.
- * @returns `'cn'` for a mainland machine, `'global'` otherwise.
+ * @returns `'cn'` when domestic-only was explicitly selected, `'global'` otherwise.
  */
 export function resolveRegion(
   env: NodeJS.ProcessEnv = process.env,
-  intlLocale: string | undefined = runtimeLocale(),
   configRegion?: unknown,
 ): Region {
   // The config file outranks the environment for every other setting in this app
@@ -205,17 +196,16 @@ export function resolveRegion(
   if (configured !== undefined) return configured
   const explicit = parseRegionValue(env[REGION_ENV])
   if (explicit !== undefined) return explicit
-  // Unrecognised values in EITHER source fall through to detection rather than
-  // pinning a region — the same rule `site-url.ts` applies to an unparsable
-  // `QIALIKE_SITE`, and the safer half: a typo must not silently scope the directory.
-  return systemLanguageIsSimplifiedChinese(env, intlLocale) ? 'cn' : 'global'
+  // Unrecognised values in EITHER source fall through to the default global list
+  // rather than pinning a region: a typo must not silently scope the directory.
+  return 'global'
 }
 
 /** Memoised {@link resolveRegion}: the answer cannot change during a run, and the
  *  composition asks once per registration pass. */
 let resolved: Region | undefined
 export function region(): Region {
-  resolved ??= resolveRegion(process.env, runtimeLocale(), readRegionSetting())
+  resolved ??= resolveRegion(process.env, readRegionSetting())
   return resolved
 }
 

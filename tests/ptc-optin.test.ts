@@ -14,6 +14,8 @@
  *     callable" prompt section itself, so mounting it IS the presentation, and
  *     writing `mode` takes the whole tools row down at boot with
  *     `invalid config: $.mode expected nullable but got ptc`.
+ *   * 0.3.0: the rows were renamed `tool-registry-native` / `tool-registry-ptc`;
+ *     a stale `tool-executor-*` override no longer matches a base row.
  *
  * That regression is what 0.12.0 hit and 0.13.0 re-introduced in the other direction,
  * so the shape is pinned rather than described: the two `disabled` expressions must be
@@ -62,7 +64,7 @@ describe('the Code Mode opt-in is the executor rows, and only them', () => {
   test('both executor rows name a `disabled` predicate, not a `name`', () => {
     // A patch row that names `name` would REPLACE the base row's plugin; only
     // `disabled` should be overridden here.
-    for (const id of ['tool-executor-native', 'tool-executor-ptc']) {
+    for (const id of ['tool-registry-native', 'tool-registry-ptc']) {
       const block = row(id)
       expect(block, `${id} must set disabled`).toContain('disabled:')
       expect(block, `${id} must not re-declare the plugin`).not.toContain('name:')
@@ -70,8 +72,8 @@ describe('the Code Mode opt-in is the executor rows, and only them', () => {
   })
 
   test('exactly one executor is mounted per run, from the same variable', () => {
-    const native = row('tool-executor-native')
-    const ptc = row('tool-executor-ptc')
+    const native = row('tool-registry-native')
+    const ptc = row('tool-registry-ptc')
     expect(native).toContain('DSH_TOOLS_MODE')
     expect(ptc).toContain('DSH_TOOLS_MODE')
     // Complementary predicates: `==='ptc'` disables native, `!=='ptc'` disables PTC.
@@ -80,7 +82,7 @@ describe('the Code Mode opt-in is the executor rows, and only them', () => {
   })
 
   test('`both` — removed from the enum upstream — is never selected', () => {
-    expect(row('tool-executor-native')).not.toContain("'both'")
-    expect(row('tool-executor-ptc')).not.toContain("'both'")
+    expect(row('tool-registry-native')).not.toContain("'both'")
+    expect(row('tool-registry-ptc')).not.toContain("'both'")
   })
 })

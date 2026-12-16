@@ -1,14 +1,21 @@
 # Changelog
 
-Notable changes to qialike, newest first. This file starts at **0.6.0**.
+[中文](CHANGELOG.zh.md) | English
+
+> **Tip:** Use `/security` to set directories the model may not read or write.
+>
+> **Windows upgrade notice:** If you installed 0.16.3 on Windows via npm, a change in the upgrade mechanism requires installing the new version manually with npm once (`npm i -g @qialike/cli`); later versions can update automatically.
 
 Versioning is [SemVer](https://semver.org/). While the embedded DeepSeek Harness is a developer
 preview, a minor bump may carry a breaking change — those are marked `!`.
 
-**One line per change.** Every entry states one change in a single line — the bolded claim, then
-at most one clause of why or what it costs. Detail belongs elsewhere: the reasoning, measurements
-and reproduction steps go in the release log (maintained privately, outside this repository),
-which this file is a summary of, not a substitute for.
+**One line per change.** Every entry states one change in a single line — the bolded claim, then at most one clause of why or what it costs.
+
+## [0.17.0] - 2026-12-16
+
+### Changed
+
+- **The embedded harness moves to deepseek-harness 0.3.0-rc.3** — `HARNESS_VERSION_MAX` and CI's `HARNESS_REF` move together; the composition, build patches and tests are adapted to the new release with existing behavior unchanged.
 
 ## [0.16.5] - 2026-12-05
 

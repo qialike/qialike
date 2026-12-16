@@ -275,7 +275,9 @@ What follows are the data flows qialike cannot decide for you but that you shoul
   explicit feedback** releases a bounded session prefix up to that event (which may contain message
   text, tool arguments and results, and workspace paths); ordinary requests, lifecycle events and
   stored feedback trigger nothing. Release is **per provider**: even on a third-party provider, the
-  feedback still goes to the DeepSeek endpoint above. To disable:
+  feedback still goes to the DeepSeek endpoint above. `DSH_TELEMETRY_MODE` accepts `FEEDBACK`,
+  `PRODUCT`, their comma combination, or `DISABLED` (`FEEDBACK_ONLY` is still accepted); qialike's
+  TUI mounts only the Session telemetry row, so its default stays feedback-only. To disable:
   `DSH_TELEMETRY_MODE=DISABLED`, or set `DSH_TELEMETRY_DISABLED` to any non-empty value (including
   `0`). qialike's TUI **does not wire up `/feedback`** (the command registers against the harness's
   commands service, which this surface does not consume), so there is currently no UI entry point
@@ -747,17 +749,22 @@ from the catalogue in 0.16.1 — add such a deployment as a custom provider inst
 never scoped by region). `cloudflare-workers-ai` is the one row flagged `endpoint required`, because
 its URL carries your own account id.
 
-**Region scope (compliance).** On a machine whose system language is **Simplified Chinese**,
-`/models` offers mainland-hosted providers only: Claude, GPT, Gemini, Grok and every foreign relay
-are absent, and so is any provider whose own catalogue resells a foreign model — `qiniu-ai` is
-withheld WHOLE rather than shown with its 30 foreign rows removed, whatever the aggregator's own
-region. Traditional Chinese (`zh_TW`, `zh_HK`, `zh_MO`, `zh-Hant`) does not count as mainland, and
-neither does any other language: those machines keep all 64 providers and every model. **Your own
-configuration is never scoped** — a route or model list you wrote yourself in `qialike.json`
-(`llm.providers`, including a self-hosted endpoint or your own model names) keeps working, models
-included. If the guess is wrong, override it: `QIALIKE_REGION=cn|global` for one run, or
-`"region": "cn"` / `"region": "global"` in `~/.dsh/qialike.json` for good — the file wins when both
-are set, and either takes effect on the next launch.
+**Provider region switch.** Every machine — including a **Simplified Chinese** system — shows all
+64 providers and every model by default. To show mainland-hosted providers only, flip the switch in
+`~/.dsh/qialike.json`:
+
+```json
+{ "region": "cn" }
+```
+
+With `"region": "cn"`, Claude, GPT, Gemini, Grok and every foreign relay are absent, and any
+provider whose own catalogue resells a foreign model is withheld WHOLE rather than shown with its
+foreign rows removed — `qiniu-ai` disappears entirely, whatever the aggregator's own region.
+`"region": "global"` states the default explicitly, and `QIALIKE_REGION=cn|global` does the same
+for one run. The config file wins when both are set, and either takes effect on the next launch.
+**Your own configuration is never scoped** — a route or model list you wrote yourself in
+`qialike.json` (`llm.providers`, including a self-hosted endpoint or your own model names) keeps
+working, models included.
 
 Configured OpenAI-compatible providers show the gateway's **live model list** (a dynamic
 `GET {baseURL}/models`, falling back to the template's preset models on failure or timeout);

@@ -201,6 +201,15 @@ describe('the edit', () => {
     })
   }
 
+  test('a multi-line validator call keeps the guard outside its argument literal', () => {
+    const source = syntheticModule('tabs').replace(
+      `${'\t'}${'\t'}validatePwshArgs(args);`,
+      `${'\t'}${'\t'}validatePwshArgs(args, {\n${'\t'}${'\t'}${'\t'}escalation: true,\n${'\t'}${'\t'}});`,
+    )
+    const patched = applyNoSelfKill(source, 'Pwsh')
+    expect(patched).toMatch(/validatePwshArgs\(args, \{\n[\s\S]*?\}\);\n[\t ]+qialikeRefuseHostSelfKill\(args\.command\);/)
+  })
+
   test('is idempotent', () => {
     const once = applyNoSelfKill(syntheticModule('tabs'), 'Pwsh')
     const twice = applyNoSelfKill(once, 'Pwsh')

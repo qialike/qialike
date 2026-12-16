@@ -233,8 +233,22 @@ function insertGuardCall(lines, tool) {
             + 're-check apps/tui-bin/harness-patches/no-self-kill.mjs against the harness version',
         );
     }
+    // The validator call may span several lines (0.3.0 passes an advertised-
+    // arguments object literal). Insert after its closing line, never after the
+    // opening line, or the call lands inside the object literal and the module
+    // no longer parses.
+    let end = -1;
+    for (let i = at; i < lines.length; i++) {
+        if (/\);\s*$/.test(lines[i])) { end = i; break; }
+    }
+    if (end === -1) {
+        throw new Error(
+            `no-self-kill: no closing \`);\` for the validate${tool}Args( call inside execute(); `
+            + 're-check apps/tui-bin/harness-patches/no-self-kill.mjs against the harness version',
+        );
+    }
     const indent = /^\s*/.exec(lines[at])[0];
-    lines.splice(at + 1, 0, `${indent}qialikeRefuseHostSelfKill(args.command);`);
+    lines.splice(end + 1, 0, `${indent}qialikeRefuseHostSelfKill(args.command);`);
     return lines;
 }
 

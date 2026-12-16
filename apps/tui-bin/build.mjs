@@ -35,6 +35,7 @@ import { patchCjsInterop } from './harness-patches/cjs-interop.mjs'
 import { patchNoSelfKill } from './harness-patches/no-self-kill.mjs'
 import { patchPolicyAndHygiene } from './harness-patches/policy-and-hygiene.mjs'
 import { patchProtectedRoots } from './harness-patches/protected-roots.mjs'
+import { patchRootAgentName } from './harness-patches/root-agent-name.mjs'
 import { patchWindowsAclGrant } from './harness-patches/windows-acl-grant.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)), '..')
@@ -59,7 +60,7 @@ const HARNESS_VERSION_FILE = join(ROOT, 'packages/qialike-app/src/harness-versio
  * compile time instead of breaking silently at runtime.
  */
 const HARNESS_VERSION_MIN = '0.1.0-rc.7'
-const HARNESS_VERSION_MAX = '0.2.2-rc.5'
+const HARNESS_VERSION_MAX = '0.3.0-rc.3'
 
 /**
  * The npm scope this repo's own packages live under, and the placeholder scope
@@ -873,6 +874,10 @@ function createResolveFarm() {
   // alternate screen (see the module). A farm edit like the carriers above, so it
   // must also land before the bundle step.
   patchNoSelfKill({ root: join(ROOT, 'apps/tui-bin/x'), log: console.log })
+  // The root agent introduces itself as "lead" upstream; qialike renames that
+  // model-facing identity consistently across the identity context, list_agents,
+  // and send_message/interrupt_agent addressing (see the module).
+  patchRootAgentName({ root: join(ROOT, 'apps/tui-bin/x'), log: console.log })
   // The `glob` / `grep` tools spawn the packaged ripgrep, which a single file
   // can neither resolve nor carry implicitly (see the functions).
   embedRipgrepBinaries()

@@ -75,8 +75,8 @@ function flattenReasoning(content: unknown): string {
     .join('')
 }
 
-/** Flatten a tool-result message: its content is one `tool-result` block whose
- *  own `content` holds the text blocks. */
+/** Flatten a tool-result message: v4 carries top-level `text` blocks; legacy
+ *  v3 logs carry one `tool-result` wrapper whose own `content` holds them. */
 function flattenToolResult(content: unknown): string {
   if (!Array.isArray(content)) return ''
   return content
@@ -121,7 +121,7 @@ function foldEvents(events: readonly { type: string; data?: unknown }[]): Export
         break
       }
       case 'tool/result': {
-        const message = data.message as { content?: unknown } | undefined
+        const message = data.message as { content?: unknown; isError?: unknown } | undefined
         const msg = open.pop()
         const output = flattenToolResult(message?.content)
         if (msg !== undefined) msg.output = output
@@ -129,6 +129,9 @@ function foldEvents(events: readonly { type: string; data?: unknown }[]): Export
         if (data.error !== undefined) {
           const target = msg ?? out[out.length - 1]
           if (target !== undefined) target.error = String((data.error as { message?: unknown })?.message ?? 'error')
+        } else if (message?.isError === true) {
+          const target = msg ?? out[out.length - 1]
+          if (target !== undefined) target.error = 'error'
         }
         break
       }

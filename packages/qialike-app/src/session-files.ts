@@ -142,11 +142,11 @@ export async function deleteSession(
 
 /**
  * The harness's canonical log filename: `session.jsonl[.zstd]` is generation 0,
- * `session.vN.jsonl[.zstd]` is generation N (N ≥ 1). Harness 0.1.5 writes the
- * CURRENT generation (`session.v3.jsonl.zstd`) and never moves or deletes the
- * older ones, so a reader that hardcodes `session.jsonl.zstd` silently shows a
- * STALE transcript (and, for a session written only by the new harness, the
- * wrong file entirely).
+ * `session.vN.jsonl[.zstd]` is generation N (N ≥ 1). The harness writes the
+ * CURRENT generation (`session.v4.jsonl.zstd` since 0.3.0; v3 before) and never
+ * moves or deletes the older ones, so a reader that hardcodes
+ * `session.jsonl.zstd` silently shows a STALE transcript (and, for a session
+ * written only by the new harness, the wrong file entirely).
  */
 const SESSION_LOG_NAME = /^session(?:\.v([1-9][0-9]*))?\.jsonl(\.zstd)?$/
 

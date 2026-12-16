@@ -27,7 +27,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { writeFileAtomic } from '../apps/tui-bin/x/-deepseek-ai-dsh-fs-local/lib/types/fsio.js'
+import { localFileOperation } from '../apps/tui-bin/x/-deepseek-ai-dsh-fs-local/lib/types/fsio.js'
 import { copyFileDaclWin32, readFileDaclWin32, replaceFileWin32 } from '../apps/tui-bin/x/-deepseek-ai-dsh-fs-local/lib/types/win32.js'
 
 /**
@@ -63,16 +63,22 @@ describe.skipIf(process.platform !== 'win32')('the atomic overwrite FFI route', 
     const dir = await mkdtemp(join(tmpdir(), 'qialike-fs-atomic-'))
     const file = join(dir, 'subject.txt')
     try {
-      // Create: no existing mode, so publication takes the hard-link no-replace route.
-      await writeFileAtomic(file, 'FIRST\n', undefined, undefined, {}, true)
+      // Create: a createIfAbsent intent takes the hard-link no-replace route.
+      await localFileOperation({
+        op: 'write', path: file, display: file, content: 'FIRST\n',
+        expected: { kind: 'createIfAbsent' }, basisMaxBytes: 0,
+      })
       expect(await readFile(file, 'utf8')).toBe('FIRST\n')
 
       const aclBefore = explicitAces(await readFileDaclWin32(file))
       expect(aclBefore.length).toBeGreaterThan(0)
       const mode = (await stat(file)).mode
 
-      // Overwrite: a DEFINED mode is what selects the DACL-copy + ReplaceFileW publish.
-      await writeFileAtomic(file, 'SECOND\n', mode, undefined, {}, undefined)
+      // Overwrite: an existing destination selects the DACL-copy + ReplaceFileW publish.
+      await localFileOperation({
+        op: 'write', path: file, display: file, content: 'SECOND\n',
+        expected: undefined, basisMaxBytes: 0,
+      })
       expect(await readFile(file, 'utf8')).toBe('SECOND\n')
       // The explicit ACEs survive; a publish that skipped the DACL copy would show
       // only the parent's inherited ACEs here.

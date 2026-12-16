@@ -19,7 +19,7 @@
 #   ./scripts/release/push-qialike-release.sh --notes-only      # 只把 CHANGELOG 同步到两个源的
 #                                                              # Release 正文（不推标签、不碰资产）
 #
-# **默认运行一次完成两半**（这就是第 11 项）：
+# **默认运行一次完成两半**（这就是第 12 项）：
 #   ① 7 个文件 —— 6 个平台二进制 + `sha256sums.txt`（清单 `dist/sha256sums.txt` 决定上传什么）；
 #   ② 两个源的 **Release 正文** —— CHANGELOG 该版本那一节。
 # 两半都成功才算这一项完成：正文失败时资产仍会照传（不白费 100+ MB），最后统一报失败并

@@ -131,7 +131,7 @@ function parseRun(text: string): DurableEvent[] {
  *
  * Two layouts exist on disk and the dispatch is by CONTENT, not by the header's
  * version (so a mixed directory and a mid-upgrade session both read):
- * - current writer (v2/v3): one row per event, carrying its own dense `seq`;
+ * - current writer (v2/v3/v4): one row per event, carrying its own dense `seq`;
  * - historical writer (v0/v1): delta-chunk RUNS packed into `text-chunks` /
  *   `reasoning-chunks` / `tool-call-chunks` rows anchored on `seq0`, where one
  *   row expands to N events with seqs `seq0..seq0+N-1`.

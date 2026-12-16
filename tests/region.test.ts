@@ -78,51 +78,52 @@ function shipped(route: string): ScopableTemplate {
 const withheldOnCn = (): ReadonlySet<string> =>
   new Set(hiddenProviderRoutes({ templates: SHIPPED, current: 'cn' }))
 
-describe('the region comes from the system language, with two explicit overrides first', () => {
-  test('Simplified Chinese means mainland', () => {
-    for (const loc of ['zh_CN.UTF-8', 'zh_SG.UTF-8', 'zh-Hans-CN', 'zh-Hans']) {
-      expect(resolveRegion({ LANG: loc }, 'en-US'), loc).toBe('cn')
+describe('every machine defaults to all providers, with an explicit opt-in for domestic-only', () => {
+  test('Simplified Chinese systems default to all providers, not mainland-only', () => {
+    // User call, 2026-12-16: "中文简体系统，默认显示所有模型供应商". The system
+    // language no longer scopes the catalogue; every locale defaults to global.
+    for (const loc of ['zh_CN.UTF-8', 'zh_SG.UTF-8', 'zh-Hans-CN', 'zh-Hans', 'zh', 'en_US.UTF-8']) {
+      const env = { LANG: loc }
+      expect(resolveRegion(env), loc).toBe('global')
     }
   })
 
-  test('a bare zh is mainland, because that is what an unqualified zh means', () => {
-    expect(resolveRegion({ LANG: 'zh' }, 'en-US')).toBe('cn')
-    expect(resolveRegion({ LANGUAGE: 'zh_CN:zh:en' }, 'en-US')).toBe('cn')
+  test('Simplified Chinese systems can opt in to domestic-only from the config file', () => {
+    const env = { LANG: 'zh_CN.UTF-8' }
+    expect(resolveRegion(env, 'cn')).toBe('cn')
+    expect(resolveRegion(env, 'china')).toBe('cn')
+    // Explicit global stays global, and the environment can opt in for one run too.
+    expect(resolveRegion(env, 'global')).toBe('global')
+    expect(resolveRegion({ ...env, [REGION_ENV]: 'cn' })).toBe('cn')
   })
 
-  test('Traditional Chinese is NOT mainland, and keeps every model', () => {
-    // User call, 2026-11-26: "中国内地的用户的判定为系统电脑的语言为简体中文，繁体中文
-    // 不算中国内地，可以使用所有模型".
-    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK', 'zh-Hant']) {
-      expect(resolveRegion({ LANG: loc }, 'en-US'), loc).toBe('global')
+  test('Traditional Chinese and Latin-script systems keep every provider', () => {
+    for (const loc of ['zh_TW.UTF-8', 'zh_HK.UTF-8', 'zh_MO.UTF-8', 'zh-Hant-HK', 'zh-Hant',
+      'en_US.UTF-8', 'ja_JP.UTF-8', 'de_DE.UTF-8', 'ko_KR.UTF-8']) {
+      expect(resolveRegion({ LANG: loc }), loc).toBe('global')
     }
   })
 
-  test('a Latin-script language is not mainland', () => {
-    for (const loc of ['en_US.UTF-8', 'ja_JP.UTF-8', 'de_DE.UTF-8', 'ko_KR.UTF-8']) {
-      expect(resolveRegion({ LANG: loc }, 'en-US'), loc).toBe('global')
-    }
-  })
-
-  test('`QIALIKE_REGION` wins over the language, in both directions', () => {
-    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('global')
-    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'en_US.UTF-8' }, 'en-US')).toBe('cn')
+  test('`QIALIKE_REGION=cn` opts into mainland-only for one run', () => {
+    expect(resolveRegion({ [REGION_ENV]: 'cn' })).toBe('cn')
+    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'en_US.UTF-8' })).toBe('cn')
+    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'zh_CN.UTF-8' })).toBe('global')
   })
 
   test('every documented spelling is accepted', () => {
     for (const value of ['cn', 'CN', ' china ', 'mainland']) {
-      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'en_US.UTF-8' }, 'en-US'), value).toBe('cn')
+      expect(resolveRegion({ [REGION_ENV]: value }), value).toBe('cn')
     }
     for (const value of ['global', 'GLOBAL', 'intl', 'world']) {
-      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'zh_CN.UTF-8' }, 'en-US'), value).toBe('global')
+      expect(resolveRegion({ [REGION_ENV]: value, LANG: 'zh_CN.UTF-8' }), value).toBe('global')
     }
   })
 
-  test('an unparsable override falls through to detection instead of pinning', () => {
-    // A typo must not scope the directory down to 18 rows; it must not pin the other
-    // way either. `QIALIKE_SITE` sets the same precedent.
-    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'zh_CN.UTF-8' }, 'en-US')).toBe('cn')
-    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'en_US.UTF-8' }, 'en-US')).toBe('global')
+  test('an unparsable override falls through to the default all-providers list', () => {
+    // A typo must not scope the directory down to the domestic rows, and must not pin
+    // the other way either.
+    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'zh_CN.UTF-8' })).toBe('global')
+    expect(resolveRegion({ [REGION_ENV]: 'chian', LANG: 'en_US.UTF-8' })).toBe('global')
   })
 
   test('the answer is memoised once per process', () => {
@@ -130,29 +131,23 @@ describe('the region comes from the system language, with two explicit overrides
   })
 })
 
-describe('the global config file can carry the same override (the durable remedy)', () => {
-  // User call, 2026-11-26: "QIALIKE_REGION=cn|global，作为补救措施，可以在全局配置文件
-  // 中设置吗？当全局配置文件中有此项时，/models 可显示所有的模型". So the value is
-  // read from `$DSH_HOME/qialike.json` and `global` shows every provider and model.
+describe('the global config file carries the domestic-only switch', () => {
+  // User call, 2026-12-16: "在 DSH 目录配置文件中设置开关，用户可以修改开关，只显示国内
+  // 模型". `"region": "cn"` in `$DSH_HOME/qialike.json` is that switch.
 
-  test('a config value beats the system language, in both directions', () => {
-    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 'global')).toBe('global')
-    expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US', 'cn')).toBe('cn')
-  })
-
-  test('the config file outranks the environment, one order for every setting', () => {
+  test('a config value beats the environment, one order for every setting', () => {
     // `config.ts` documents "config file value > environment variable" for this app;
     // having `region` behave the other way round would make the two sources
     // unpredictable when both are set.
-    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'zh_CN.UTF-8' }, 'en-US', 'global')).toBe('global')
-    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'en_US.UTF-8' }, 'en-US', 'cn')).toBe('cn')
+    expect(resolveRegion({ [REGION_ENV]: 'global', LANG: 'zh_CN.UTF-8' }, 'cn')).toBe('cn')
+    expect(resolveRegion({ [REGION_ENV]: 'cn', LANG: 'zh_CN.UTF-8' }, 'global')).toBe('global')
   })
 
-  test('a config value accepts the same spellings, and an unknown one falls through', () => {
-    expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'en-US', 'cn')).toBe('cn')
-    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 'global')).toBe('global')
-    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 'chian')).toBe('cn')
-    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', 42)).toBe('cn')
+  test('a config value accepts the same spellings, and an unknown one falls through to global', () => {
+    expect(resolveRegion({ LANG: 'en_US.UTF-8' }, 'cn')).toBe('cn')
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'global')).toBe('global')
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'chian')).toBe('global')
+    expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 42)).toBe('global')
   })
 
   test('a `region` in the real config file reaches the resolver', () => {
@@ -163,9 +158,13 @@ describe('the global config file can carry the same override (the durable remedy
     try {
       process.env.DSH_HOME = home
       writeFileSync(join(home, 'qialike.json'),
-        JSON.stringify({ [REGION_CONFIG_KEY]: 'global', resume_last: false }))
-      expect(readRegionSetting()).toBe('global')
-      expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, 'en-US', readRegionSetting())).toBe('global')
+        JSON.stringify({ [REGION_CONFIG_KEY]: 'cn', resume_last: false }))
+      expect(readRegionSetting()).toBe('cn')
+      expect(resolveRegion({ LANG: 'en_US.UTF-8' }, readRegionSetting())).toBe('cn')
+      // With no switch in the file, a Simplified Chinese system defaults to all providers.
+      writeFileSync(join(home, 'qialike.json'), JSON.stringify({ resume_last: false }))
+      expect(readRegionSetting()).toBeUndefined()
+      expect(resolveRegion({ LANG: 'zh_CN.UTF-8' }, readRegionSetting())).toBe('global')
     } finally {
       if (previous === undefined) delete process.env.DSH_HOME
       else process.env.DSH_HOME = previous
