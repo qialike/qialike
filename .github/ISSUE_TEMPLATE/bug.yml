@@ -21,7 +21,7 @@ body:
     attributes:
       label: qialike version
       description: The exact output of `qialike --version`. Also paste the harness version the sidebar shows, if you can see it.
-      placeholder: qialike 0.17.0 (deepseek-harness 0.3.0-rc.3)
+      placeholder: qialike 0.18.0 (deepseek-harness 0.3.0-rc.5)
     validations:
       required: true
 

@@ -29,7 +29,7 @@ import { blockedReadDecision } from './read-policy.ts'
 import { protectedPathDecision, protectedShellDecision, readProtectedPaths, realGuardContext } from './security-paths.ts'
 import { turnEndNotice, type TurnEndReasonLike } from './turn-end-notice.ts'
 import { BUILD_MODE } from './build-mode.ts'
-import { versionFooterSuffix } from './version-footer.ts'
+import { versionFooterLine } from './version-footer.ts'
 import { SessionLogReader } from './log-frames.ts'
 import { sanitizeTerminalText } from './terminal-safe.ts'
 import type { Agent, AgentHandle, AgentOptions, AgentSetup, ModelSelection, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
@@ -84,11 +84,12 @@ export const name = 'tui-runtime'
 /** Project version (single source of truth: the root package.json). */
 export const APP_VERSION = (pkg as { version?: string }).version ?? '0.0.0'
 
-/** Footer suffix for the sidebar's version line, from the BAKED build channel
- *  (`QIALIKE_BUILD_MODE` at build time — see `./version-footer.ts`). `prod` and
- *  an unset variable both show the bare version. Baked rather than read from the
- *  environment here, so a released binary cannot be relabelled at launch. */
-export const VERSION_FOOTER_SUFFIX = versionFooterSuffix(APP_VERSION, BUILD_MODE)
+/** Sidebar version line: `qialike base: <version>`. The build channel is baked
+ *  (`QIALIKE_BUILD_MODE` at build time — see `./version-footer.ts`) and still
+ *  governs build behaviour, but is no longer printed in the TUI (user call,
+ *  2026-12-24). Baked rather than read from the environment here, so a released
+ *  binary cannot be relabelled at launch. */
+export const VERSION_FOOTER_LINE = versionFooterLine(APP_VERSION, BUILD_MODE)
 
 /** Core services required before the terminal session can start. */
 export const inject = ['agentDefaultModel', 'agents', 'sessions', 'tuiModels', 'workspaceRegistry']

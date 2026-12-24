@@ -60,7 +60,7 @@ const HARNESS_VERSION_FILE = join(ROOT, 'packages/qialike-app/src/harness-versio
  * compile time instead of breaking silently at runtime.
  */
 const HARNESS_VERSION_MIN = '0.1.0-rc.7'
-const HARNESS_VERSION_MAX = '0.3.0-rc.3'
+const HARNESS_VERSION_MAX = '0.3.0-rc.5'
 
 /**
  * The npm scope this repo's own packages live under, and the placeholder scope
@@ -90,6 +90,15 @@ const APP_SPEC = `${OWN_SCOPE}/qialike-app`
  * bun 1.4.2 worked, and a Linux cross-build at 1.4.2 worked too.
  */
 const BUN_VERSION_MIN = '1.4.2'
+
+/**
+ * The bun executable every bundling step invokes. Resolved once by
+ * {@link assertBunVersion}: a global `bun` on PATH wins (so a stale one still
+ * fails the version gate), and otherwise the repository's pinned devDependency
+ * (`node_modules/bun/bin/bun.exe`) is used, so `pnpm install` alone is enough
+ * to build.
+ */
+let BUN_BIN = 'bun'
 
 /** Cross-compile targets (`name` -> `bun build --compile --target` value). */
 const ALL_TARGETS = [
@@ -205,7 +214,7 @@ function patchBunSeaWorkflowWorker() {
   try {
     mkdirSync(dirname(out), { recursive: true })
     rmSync(out, { force: true })
-    run('bun', ['build', '--target=bun', '--format=cjs', '--outfile', out, entry])
+    run(BUN_BIN, ['build', '--target=bun', '--format=cjs', '--outfile', out, entry])
   } catch (error) {
     console.log(`qialike: workflow worker re-bundle failed (${
       error instanceof Error ? error.message.split('\n')[0] : String(error)}); workflow stays unavailable`)
@@ -1132,7 +1141,7 @@ function buildAclRunnerBundle() {
   try {
     mkdirSync(dirname(out), { recursive: true })
     rmSync(out, { force: true })
-    run('bun', ['build', '--target=bun', '--format=cjs', '--outfile', out, entry])
+    run(BUN_BIN, ['build', '--target=bun', '--format=cjs', '--outfile', out, entry])
   } catch (error) {
     throw new Error(`qialike: windows-acl runner re-bundle failed (${
       error instanceof Error ? error.message.split('\n')[0] : String(error)}); the single file cannot confine PowerShell, so the build cannot continue`)
@@ -2732,7 +2741,7 @@ function compileTarget(name, outfile) {
   const bunTarget = name === null ? 'bun' : BUN_TARGET[name]
   mkdirSync(dirname(outfile), { recursive: true })
   rmSync(outfile, { force: true })
-  run('bun', ['build', '--compile', '--target', bunTarget, '--outfile', outfile, ENTRY])
+  run(BUN_BIN, ['build', '--compile', '--target', bunTarget, '--outfile', outfile, ENTRY])
   console.log(`qialike: built ${outfile}`)
 }
 
@@ -2812,21 +2821,63 @@ function bundle() {
 
 function run(command, args) {
   const result = spawnSync(command, args, { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'] })
-  if (result.error) throw result.error
+  if (result.error) {
+    if (result.error.code === 'ENOENT') {
+      throw new Error(`qialike: command not found: ${command} (while running \`${command} ${args.join(' ')}\`)`)
+    }
+    throw result.error
+  }
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed:\n${result.stderr || result.stdout}`)
   return result.stdout ?? ''
+}
+
+/** Probe one bun candidate for its reported version. */
+function probeBun(command) {
+  const result = spawnSync(command, ['--version'], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'] })
+  if (result.error) return { error: result.error }
+  if (result.status !== 0) {
+    return { error: new Error(`qialike: \`${command} --version\` failed: ${(result.stderr || result.stdout || '').trim()}`) }
+  }
+  return { version: (result.stdout ?? '').trim() }
+}
+
+/**
+ * Locate the bun to build with: a global `bun` on PATH first (a stale one must
+ * still fail the version gate), then the pinned devDependency installed by
+ * `pnpm install` at `node_modules/bun/bin/bun.exe` (the npm package normalises
+ * the executable name on every platform).
+ */
+function resolveBun() {
+  const global = probeBun('bun')
+  if (global.version !== undefined) return { command: 'bun', version: global.version }
+  if (global.error?.code === 'ENOENT') {
+    const local = join(ROOT, 'node_modules', 'bun', 'bin', 'bun.exe')
+    if (existsSync(local)) {
+      const pinned = probeBun(local)
+      if (pinned.version !== undefined) return { command: local, version: pinned.version }
+      throw new Error(`qialike: the repo's pinned bun at ${local} failed to run: ${pinned.error?.message ?? 'unknown error'}`)
+    }
+    throw new Error(
+      `qialike: bun was not found on PATH and the repo's pinned bun is not installed (${local} missing). `
+      + `Install bun >= ${BUN_VERSION_MIN} globally (\`curl -fsSL https://bun.sh/install | bash\`, then reopen the shell), `
+      + `or run \`pnpm install\` in this repository to install the pinned devDependency.`,
+    )
+  }
+  throw global.error
 }
 
 /**
  * Assert the bun that will do the bundling and compiling, and report it.
  *
- * Resolved through PATH because that is the `bun` {@link run} invokes for both
- * `bun build` and `bun build --compile` — a stale bun earlier on PATH is the
- * exact failure this guards, so the check must read the same one the build uses.
+ * A global `bun` on PATH wins and is what the version check reads, so a stale
+ * one earlier on PATH still fails the gate. Only when PATH has no `bun` does
+ * the build fall back to the repo's pinned devDependency (see {@link resolveBun}).
  * Runs before the build clears `dist/`, so a rejected build destroys nothing.
  */
 function assertBunVersion() {
-  const version = run('bun', ['--version']).trim()
+  const resolved = resolveBun()
+  BUN_BIN = resolved.command
+  const version = resolved.version
   if (!semver.valid(version) || !semver.gte(version, BUN_VERSION_MIN)) {
     throw new Error(
       `qialike: bun ${version} is older than the required ${BUN_VERSION_MIN}. Every artifact embeds the `

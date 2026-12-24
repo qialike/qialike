@@ -39,6 +39,12 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PKG_FILES=("package.json" "packages/qialike-app/package.json" "apps/tui-bin/package.json")
 
+# Prefer the pinned devDependency when no global `bun` is installed, so the
+# release gate works after a plain `pnpm install` (matching build.mjs).
+if ! command -v bun >/dev/null 2>&1 && [[ -d "$REPO/node_modules/bun" ]]; then
+  export PATH="$REPO/node_modules/.bin:$PATH"
+fi
+
 ALLOW_DIRTY=0
 ALLOW_STALE=0
 SKIP_SMOKE=0

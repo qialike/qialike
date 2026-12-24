@@ -87,6 +87,26 @@ describe('the harness version is one fact, wherever it is written', () => {
   })
 })
 
+describe('the bun toolchain pin is one fact', () => {
+  test('build.mjs BUN_VERSION_MIN equals the pinned bun devDependency', () => {
+    const floor = constString(BUILD, 'BUN_VERSION_MIN')
+    const pkg = JSON.parse(read('package.json')) as { devDependencies?: Record<string, string> }
+    expect(pkg.devDependencies?.bun, 'package.json pins bun at the build floor').toBe(floor)
+  })
+
+  test('pnpm runs the bun postinstall so the pinned binary is materialized', () => {
+    // Without this pnpm ignores bun's postinstall and node_modules/bun/bin/bun.exe
+    // never appears; the build would still fail with ENOENT after pnpm install.
+    const workspace = read('pnpm-workspace.yaml')
+    expect(workspace).toMatch(/allowBuilds:\s*\n(?:\s+\S+:\s*\S+\s*\n)*\s+bun:\s*true/)
+  })
+
+  test('build.mjs uses the pinned local bun when no global bun is on PATH', () => {
+    expect(BUILD).toContain("join(ROOT, 'node_modules', 'bun', 'bin', 'bun.exe')")
+    expect(BUILD).toContain('bun was not found on PATH')
+  })
+})
+
 describe('the version the tree claims is the version it ships', () => {
   test('all three package.json files agree', () => {
     const versions = ['package.json', 'packages/qialike-app/package.json', 'apps/tui-bin/package.json']

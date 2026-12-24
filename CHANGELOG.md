@@ -11,6 +11,17 @@ preview, a minor bump may carry a breaking change — those are marked `!`.
 
 **One line per change.** Every entry states one change in a single line — the bolded claim, then at most one clause of why or what it costs.
 
+## [0.18.0] - 2026-12-24
+
+### Changed
+
+- **The embedded harness moves to deepseek-harness 0.3.0-rc.5** — `HARNESS_VERSION_MAX` and CI's `HARNESS_REF` move together; every anchored build patch still matches the release unchanged.
+
+### Fixed
+
+- **`bash` and `pwsh` calls that omit `description` run instead of failing validation** — rc.5 accepts the omission at execution and replay while keeping the model schema strict; the TUI row falls back to the command and the host self-kill guard still runs.
+- **`pnpm build --single` works after a plain `pnpm install` without a global bun** — bun 1.4.2 is pinned as a devDependency (its postinstall is allowed) and the build falls back to `node_modules/bun` when no global `bun` is on PATH.
+
 ## [0.17.0] - 2026-12-16
 
 ### Changed

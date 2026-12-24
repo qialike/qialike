@@ -11,6 +11,17 @@ minor 升级可能包含不兼容变更 —— 这类变更以 `!` 标出。
 
 **每条修改，用一行总结。** 每条只讲一件事、只占一行 —— 加粗的那句话是什么改动，后面至多跟一个从句说明为什么、或代价是什么。
 
+## [0.18.0] - 2026-12-24
+
+### 变更
+
+- **内嵌 harness 升到 deepseek-harness 0.3.0-rc.5** —— `HARNESS_VERSION_MAX` 与 CI 的 `HARNESS_REF` 一起前移；所有锚点构建补丁仍与新版本逐一对齐，无需改动。
+
+### 修复
+
+- **省略 `description` 的 `bash` / `pwsh` 调用不再被参数校验拒绝** —— rc.5 在参数执行与回放时接受省略，同时保持模型 schema 的必填约束；TUI 行仍回退显示命令，宿主自杀守卫也照常执行。
+- **没有全局 bun 时，`pnpm install` 之后即可直接 `pnpm build --single`** —— bun 1.4.2 作为 devDependency 固定安装（并允许其 postinstall），构建在 PATH 上找不到全局 `bun` 时会回退使用 `node_modules/bun`。
+
 ## [0.17.0] - 2026-12-16
 
 ### 变更

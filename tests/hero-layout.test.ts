@@ -357,7 +357,7 @@ describe('size gates and hero copy', () => {
     // case for the width budget asserted below; the choice itself is pinned in
     // tests/site-url.test.ts.
     const line = heroVersionCaption('0.6.3', 'beta', HERO_CAPTION_URL)
-    expect(line).toBe('Ver: 0.6.3 beta . URL: https://qialike.com')
+    expect(line).toBe('Base Ver: 0.6.3 . URL: https://qialike.com')
     // ASCII, so the renderer's width table and the terminal agree: centered
     // exactly rather than drifting a column on an ambiguous-width glyph.
     expect(visualWidth(line)).toBe(line.length)

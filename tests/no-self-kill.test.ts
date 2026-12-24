@@ -239,6 +239,31 @@ describe('the edit', () => {
   })
 })
 
+describe('the pristine harness shell modules', () => {
+  const HARNESS = process.env.DSH_HARNESS ?? join(REPO, '..', 'deepseek-harness')
+  const targets = [
+    { file: join(HARNESS, 'packages', 'shell', 'tool-pwsh', 'lib', 'index.js'), tool: 'Pwsh' },
+    { file: join(HARNESS, 'packages', 'shell', 'tool-pwsh', 'lib', 'types', 'index.js'), tool: 'Pwsh' },
+    { file: join(HARNESS, 'packages', 'shell', 'tool-bash', 'lib', 'index.js'), tool: 'Bash' },
+    { file: join(HARNESS, 'packages', 'shell', 'tool-bash', 'lib', 'types', 'index.js'), tool: 'Bash' },
+  ]
+
+  for (const { file, tool } of targets) {
+    test(`the guard applies to the pristine ${file.replace(REPO, '.')}`, () => {
+      if (!existsSync(file)) return // a clone without the sibling harness built: nothing to assert against
+      const source = readFileSync(file, 'utf8')
+      const patched = applyNoSelfKill(source, tool)
+      expect(patched).toContain('qialikeRefuseHostSelfKill(args.command);')
+      expect(patched).toContain(`${tool === 'Pwsh' ? 'validatePwshArgs' : 'validateBashArgs'}(args`)
+      expect(patched).toContain(NO_SELF_KILL_MARKER)
+      // 0.3.0-rc.5 made `description` optional at execution/replay; the guard
+      // depends only on `command`, so it must still be inserted after the
+      // multi-line validator call in the newly compiled shape.
+      expect(patched).toMatch(/validate(?:Bash|Pwsh)Args\(args[\s\S]*?\);\n[\t ]+qialikeRefuseHostSelfKill\(args\.command\);/)
+    })
+  }
+})
+
 describe('the real harness modules', () => {
   // The farm is a build artifact: absent in a clone that never built, in which case
   // these guards skip rather than fail (they exist to catch an anchor moving).

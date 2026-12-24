@@ -11,8 +11,10 @@
 前提：
 
 - Node.js `^22.19 || >=24`，bun **`>= 1.4.2`**（供 `bun build --compile` 打包与 `pnpm test:unit`）。
-  这条 bun 下限不是形式要求：`--compile` 会把**构建机上的 bun 运行时**烘进每一个目标产物，而 1.3.x
-  构建出的 Windows 二进制会在首次模型调用前就结束每一轮 —— 所以构建脚本会直接拒绝更旧的 bun。
+  `pnpm install` 会把固定版本的 bun 作为 devDependency 装到 `node_modules`，`PATH` 上没有全局 `bun`
+  时构建会直接用它，因此无需另外安装。这条 bun 下限不是形式要求：`--compile` 会把**构建机上的
+  bun 运行时**烘进每一个目标产物，而 1.3.x 构建出的 Windows 二进制会在首次模型调用前就结束每一轮
+  —— 所以构建脚本会直接拒绝更旧的 bun。
 - 一份 **DeepSeek Harness 检出**，且**该检出本身已构建**（在其目录里先跑 `pnpm install && pnpm build`）——
   qialike 的构建直接读各包已构建的 `lib/`，未构建会失败。位置用 `DSH_HARNESS` 指定，默认
   `../deepseek-harness`。
@@ -26,7 +28,7 @@
 cd yourpath
 git clone https://github.com/deepseek-ai/deepseek-harness.git
 cd deepseek-harness
-git checkout dsh-v0.3.0-rc.3   # 检出的版本应与 qialike 支持的版本相同
+git checkout dsh-v0.3.0-rc.5   # 检出的版本应与 qialike 支持的版本相同
 pnpm install
 pnpm run build
 ```

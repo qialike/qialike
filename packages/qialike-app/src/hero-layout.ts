@@ -77,10 +77,11 @@ export const HERO_TITLE = HERO_TITLE_EN
  * painted — it is `.com`, the longer of the two URLs, exported so tests can hold the
  * budget against the worse case.
  *
- * 19 columns, and the whole caption is 43 with the channel mark (ASCII, so the
- * renderer's width table and every terminal agree), inside every width the brand
- * mark itself is drawn at ({@link HERO_ART_MIN_WIDTH} = 52). `.cn` is one column
- * shorter, so a machine switched to it can never overflow where `.com` did not.
+ * 19 columns, and the whole caption is 43 with the `Base Ver:` prefix (ASCII, so
+ * the renderer's width table and every terminal agree), inside every width the
+ * brand mark itself is drawn at ({@link HERO_ART_MIN_WIDTH} = 52). `.cn` is one
+ * column shorter, so a machine switched to it can never overflow where `.com`
+ * did not.
  */
 export const HERO_CAPTION_URL = SITE_URL_COM
 

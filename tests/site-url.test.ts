@@ -206,7 +206,7 @@ describe('the caption stays inside the brand mark', () => {
 
   test('the caption carries the site again, and the version is always there', () => {
     const line = heroVersionCaption('0.11.7', 'beta', SITE_URL_CN)
-    expect(line).toBe('Ver: 0.11.7 beta . URL: https://qialike.cn')
-    expect(heroVersionCaption('0.11.7', 'beta')).toBe('Ver: 0.11.7 beta')
+    expect(line).toBe('Base Ver: 0.11.7 . URL: https://qialike.cn')
+    expect(heroVersionCaption('0.11.7', 'beta')).toBe('Base Ver: 0.11.7')
   })
 })

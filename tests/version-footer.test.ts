@@ -16,66 +16,49 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { versionFooterSuffix, heroVersionCaption } from '../packages/qialike-app/src/version-footer.ts'
+import { versionFooterSuffix, versionFooterLine, heroVersionCaption } from '../packages/qialike-app/src/version-footer.ts'
 import { visualWidth } from '../packages/qialike-app/src/markdown.tsx'
 import { HERO_ART_MIN_WIDTH } from '../packages/qialike-app/src/hero-layout.ts'
 
 describe('versionFooterSuffix', () => {
-  test('beta and dev append their own word', () => {
-    expect(versionFooterSuffix('0.5.3', 'beta')).toBe(' beta')
-    expect(versionFooterSuffix('0.5.3', 'dev')).toBe(' dev')
+  test('the TUI displays no build-channel suffix any more', () => {
+    // User call, 2026-12-24: the sidebar line is `qialike base: <version>` and
+    // the hero is `Base Ver: <version>`; neither appends ` beta` / ` dev`.
+    for (const mode of ['beta', 'dev', 'prod'] as const) {
+      expect(versionFooterSuffix('0.5.3', mode)).toBe('')
+      expect(versionFooterSuffix('0.5.2-beta', mode)).toBe('')
+    }
   })
+})
 
-  test('prod appends nothing — the bare version is the release look', () => {
-    expect(versionFooterSuffix('0.5.3', 'prod')).toBe('')
-  })
-
-  test('a version that already spells the marker out is not repeated', () => {
-    // The rule the previous QIALIKE_BETA switch carried: `0.5.2-beta` must not
-    // read `0.5.2-beta beta`.
-    expect(versionFooterSuffix('0.5.2-beta', 'beta')).toBe('')
-    expect(versionFooterSuffix('0.5.2-dev', 'dev')).toBe('')
-  })
-
-  test('an unrecognised channel renders as prod rather than inventing a marker', () => {
-    // The build is where an invalid QIALIKE_BUILD_MODE is rejected; the runtime
-    // mapping stays total.
-    // @ts-expect-error -- deliberately outside the closed union
-    expect(versionFooterSuffix('0.5.3', 'canary')).toBe('')
-    // @ts-expect-error -- deliberately outside the closed union
-    expect(versionFooterSuffix('0.5.3', '')).toBe('')
-  })
-
-  test('the two channels never cross-contaminate', () => {
-    expect(versionFooterSuffix('0.5.2-beta', 'dev')).toBe(' dev')
-    expect(versionFooterSuffix('0.5.2-dev', 'beta')).toBe(' beta')
+describe('versionFooterLine (the sidebar version line)', () => {
+  test('reads `qialike base: <version>` in every build channel', () => {
+    for (const mode of ['beta', 'dev', 'prod'] as const) {
+      expect(versionFooterLine('0.18.0', mode)).toBe('qialike base: 0.18.0')
+    }
   })
 })
 
 describe('heroVersionCaption (the line under the brand mark)', () => {
   const URL = 'https://qialike.com'
 
-  test('the three channels read as the user asked for them', () => {
-    // User call, 2026-09-22: `Ver: <version> <channel> . URL: <site>`, the channel
-    // spelled as the word itself (`beta` / `dev`), never a glyph.
-    expect(heroVersionCaption('0.6.3', 'beta', URL)).toBe(`Ver: 0.6.3 beta . URL: ${URL}`)
-    expect(heroVersionCaption('0.6.3', 'dev', URL)).toBe(`Ver: 0.6.3 dev . URL: ${URL}`)
-    expect(heroVersionCaption('0.6.3', 'prod', URL)).toBe(`Ver: 0.6.3 . URL: ${URL}`)
+  test('the caption is `Base Ver: <version>` with no channel marker', () => {
+    // User call, 2026-12-24: prepend `Base`, drop `beta` / `dev`.
+    expect(heroVersionCaption('0.18.0', 'beta', URL)).toBe(`Base Ver: 0.18.0 . URL: ${URL}`)
+    expect(heroVersionCaption('0.18.0', 'dev', URL)).toBe(`Base Ver: 0.18.0 . URL: ${URL}`)
+    expect(heroVersionCaption('0.18.0', 'prod', URL)).toBe(`Base Ver: 0.18.0 . URL: ${URL}`)
+    expect(heroVersionCaption('0.18.0', 'beta')).toBe('Base Ver: 0.18.0')
   })
 
-  test('a version that already spells the channel is not marked twice', () => {
-    // Same rule as the footer: `0.5.2-beta` in beta mode must not read
-    // `0.5.2-beta beta`, while a dev-mode build of it still gets its own mark.
-    expect(heroVersionCaption('0.5.2-beta', 'beta', URL)).toBe(`Ver: 0.5.2-beta . URL: ${URL}`)
-    expect(heroVersionCaption('0.5.2-beta', 'dev', URL)).toBe(`Ver: 0.5.2-beta dev . URL: ${URL}`)
-    expect(heroVersionCaption('0.5.2-dev', 'dev', URL)).toBe(`Ver: 0.5.2-dev . URL: ${URL}`)
+  test('a version that spells a channel still shows its own version verbatim', () => {
+    expect(heroVersionCaption('0.5.2-beta', 'beta', URL)).toBe(`Base Ver: 0.5.2-beta . URL: ${URL}`)
+    expect(heroVersionCaption('0.5.2-dev', 'dev', URL)).toBe(`Base Ver: 0.5.2-dev . URL: ${URL}`)
   })
 
   test('it stays narrow enough for the brand mark it is centered under', () => {
     // The caption is centered under the wordmark, whose floor is
-    // HERO_ART_MIN_WIDTH — so every channel's caption has to fit inside it, and
-    // the mark is ASCII, so this app's width table and the terminal agree on it
-    // (a glyph like `β` is East-Asian-Ambiguous and drifts the centering there).
+    // HERO_ART_MIN_WIDTH — so the caption has to fit inside it, and the mark is
+    // ASCII, so this app's width table and the terminal agree on it.
     for (const mode of ['beta', 'dev', 'prod'] as const) {
       const line = heroVersionCaption('0.6.3', mode, URL)
       expect(visualWidth(line), `${mode}: ${line}`).toBeLessThanOrEqual(HERO_ART_MIN_WIDTH)
@@ -90,7 +73,7 @@ describe('the channel is baked, not read at runtime', () => {
 
   test('index.tsx derives the suffix from the generated constant', () => {
     expect(src).toContain("from './build-mode.ts'")
-    expect(src).toContain('versionFooterSuffix(APP_VERSION, BUILD_MODE)')
+    expect(src).toContain('versionFooterLine(APP_VERSION, BUILD_MODE)')
     // No ambient READ may decide the channel: that is the whole point of baking.
     // (The variable name itself may appear in prose — only the env read is the
     // hazard, so the assertion targets `process.env`.)

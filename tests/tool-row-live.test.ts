@@ -38,6 +38,20 @@ describe('toolRowHeader running liveness', () => {
     expect(visualWidth(header)).toBeLessThanOrEqual(widthCap(60))
   })
 
+  test('bash/pwsh calls without a description fall back to the command', () => {
+    // Harness 0.3.0-rc.5 accepts an omitted `description` at execution/replay
+    // (the model schema still requires it). The row must stay readable for those
+    // calls instead of rendering an empty detail.
+    const bash = toolRowHeader(running('bash', '{"command":"ls -la"}'), 60)
+    expect(bash.startsWith('$')).toBe(true)
+    expect(bash).toContain('Bash · ls -la')
+    const pwsh = toolRowHeader(running('pwsh', '{"command":"Get-Process"}'), 60)
+    expect(pwsh.startsWith('$')).toBe(true)
+    expect(pwsh).toContain('Pwsh · Get-Process')
+    const settled = toolRowHeader({ key: 1, kind: 'tool', text: '✓ pwsh', tool: { state: 'ok', argsRaw: '{"command":"Get-Process"}' } }, 60)
+    expect(settled).toContain('Pwsh · Get-Process')
+  })
+
   test('live header swaps the glyph for the exact passed spinner frame', () => {
     const a = toolRowHeader(running('bash', '{"command":"ls -la"}'), 60, { frame: '⠋', seconds: 3 })
     const b = toolRowHeader(running('bash', '{"command":"ls -la"}'), 60, { frame: '⠸', seconds: 3 })

@@ -11,9 +11,11 @@ binary as described in [README.md](README.md) under "Install as a command".
 Prerequisites:
 
 - Node.js `^22.19 || >=24`, plus bun **`>= 1.4.2`** (for the `bun build --compile` package and
-  `pnpm test:unit`). The bun floor is not cosmetic: `--compile` bakes the BUILD HOST's bun runtime
-  into every target, and a 1.3.x build produces a Windows binary that ends every turn before the
-  first model call — so the build refuses an older bun.
+  `pnpm test:unit`). `pnpm install` installs a pinned bun devDependency under `node_modules` and the
+  build uses it when no global `bun` is on `PATH`, so no separate bun install is required. The bun
+  floor is not cosmetic: `--compile` bakes the BUILD HOST's bun runtime into every target, and a
+  1.3.x build produces a Windows binary that ends every turn before the first model call — so the
+  build refuses an older bun.
 - A **DeepSeek Harness checkout that is itself built** (run `pnpm install && pnpm build` inside it first)
   — the qialike build reads each package’s built `lib/` and fails without it. Point `DSH_HARNESS` at
   it; the default is `../deepseek-harness`.
@@ -29,7 +31,7 @@ Prerequisites:
 cd yourpath
 git clone https://github.com/deepseek-ai/deepseek-harness.git
 cd deepseek-harness
-git checkout dsh-v0.3.0-rc.3   # the tag must be the version qialike supports
+git checkout dsh-v0.3.0-rc.5   # the tag must be the version qialike supports
 pnpm install
 pnpm run build
 ```
